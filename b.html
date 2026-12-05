@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>국궁 사대 SVG 게임 (당겼다 놓기 & 조준 떨림)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      background: #0d1013;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 14px;
+      gap: 10px;
+    }
+    .panel {
+      width: 100%;
+      max-width: 1080px;
+      background: #181c21;
+      border: 1px solid #303741;
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .telemetry {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 13px;
+    }
+    .telemetry span strong {
+      color: #e3b857;
+      font-size: 15px;
+      margin-left: 4px;
+    }
+    .telemetry span strong.tremor-warn {
+      color: #f87171;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    select, input[type="range"] {
+      accent-color: #e3b857;
+      cursor: pointer;
+    }
+    select {
+      background: #111418;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 4px 8px;
+    }
+    input[type="range"] {
+      width: 88px;
+    }
+    button {
+      background: #c8963e;
+      color: #111418;
+      border: none;
+      border-radius: 7px;
+      padding: 7px 14px;
+      font-weight: 800;
+      cursor: pointer;
+      touch-action: none;
+    }
+    button:hover { background: #b4822c; }
+    button.drawing {
+      background: #ef4444;
+      color: #ffffff;
+    }
+    button.secondary {
+      background: #2c3440;
+      color: #f8fafc;
+    }
+    button.secondary:hover { background: #3b4656; }
+    .svg-box {
+      width: 100%;
+      max-width: 1080px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid #303741;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+    }
+    svg#gameSvg {
+      display: block;
+      width: 100%;
+      height: auto;
+      user-select: none;
+    }
+    .footer-note {
+      font-size: 12px;
+      color: #9aa5b4;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <div class="telemetry">
+      <span>과녁 거리<strong>145m</strong></span>
+      <span>만작 예상 사거리<strong id="estRange">145m</strong></span>
+      <span>점수<strong id="score">0</strong></span>
+      <span>남은 시수<strong id="arrowsLeft">5</strong></span>
+      <span>바람<strong id="windVal">0.0 m/s</strong></span>
+      <span>떨림<strong id="tremorState">안정</strong></span>
+    </div>
+    <div class="controls">
+      <label>
+        활
+        <select id="bowSelect">
+          <option value="dangung">단궁 (기본 5치 5.5돈)</option>
+          <option value="junggung" selected>중궁 (기본 6치 6.5돈)</option>
+          <option value="janggung">장궁 (기본 7치 7.5돈)</option>
+          <option value="jangjanggung">장장궁 (기본 8치 7.5돈)</option>
+        </select>
+      </label>
+      <label>
+        화살
+        <select id="arrowSelect">
+          <option value="5chi_5.5don">5치 5.5돈</option>
+          <option value="6chi_6.5don" selected>6치 6.5돈</option>
+          <option value="7chi_7.5don">7치 7.5돈</option>
+          <option value="8chi_7.5don">8치 7.5돈</option>
+        </select>
+      </label>
+      <label>
+        당김 세기
+        <input id="drawSlider" type="range" min="35" max="100" value="100" />
+        <span id="drawPct">100%</span>
+      </label>
+      <label>
+        각도
+        <input id="angleSlider" type="range" min="8" max="52" value="25" />
+        <span id="angleDeg">25°</span>
+      </label>
+      <button id="holdShootBtn" type="button">누르고 당기기 → 놓으면 발시 (Space)</button>
+      <button id="resetBtn" class="secondary" type="button">초기화</button>
+    </div>
+  </div>
+
+  <div class="svg-box">
+    <svg id="gameSvg" viewBox="0 0 1080 550" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="moonGoldGrad" cx="42%" cy="38%" r="58%">
+          <stop offset="0%" stop-color="#f2d680" />
+          <stop offset="65%" stop-color="#d4a94e" />
+          <stop offset="100%" stop-color="#a87c2b" />
+        </radialGradient>
+        <linearGradient id="nightGroundGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#22252a" />
+          <stop offset="100%" stop-color="#111316" />
+        </linearGradient>
+        <linearGradient id="hornBowGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#eab308" />
+          <stop offset="50%" stop-color="#d97706" />
+          <stop offset="100%" stop-color="#78350f" />
+        </linearGradient>
+      </defs>
+
+      <!-- 짙은 차콜 밤하늘 배경 -->
+      <rect x="0" y="0" width="1080" height="430" fill="#232528" />
+
+      <!-- 보름달 -->
+      <g id="moonGroup">
+        <circle cx="815" cy="96" r="46" fill="url(#moonGoldGrad)" opacity="0.95" />
+        <circle cx="802" cy="84" r="10" fill="#b78a32" opacity="0.22" />
+        <circle cx="828" cy="108" r="14" fill="#9c7122" opacity="0.18" />
+        <circle cx="822" cy="78" r="7" fill="#fae6a8" opacity="0.25" />
+      </g>
+
+      <!-- 금빛 등고선/라인아트 산세 -->
+      <g id="goldMountains" fill="none" stroke="#deb459" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M -20,145 C 85,155 150,245 255,255 C 345,264 410,190 485,175 C 555,225 635,285 745,270 C 835,258 885,180 965,195 C 1020,206 1055,235 1100,240" stroke-width="2.4" />
+        <path d="M -20,164 C 75,176 142,262 248,274 C 340,284 408,208 485,194 C 552,244 635,302 745,288 C 838,276 890,198 968,214 C 1022,225 1058,252 1100,258" stroke-width="1.4" opacity="0.82" />
+        <path d="M -20,184 C 65,198 135,280 242,294 C 335,305 406,226 485,214 C 550,264 635,320 745,306 C 840,294 894,216 972,233 C 1025,244 1060,268 1100,275" stroke-width="1.2" opacity="0.68" />
+        <path d="M -20,206 C 55,220 128,298 236,314 C 330,326 404,246 485,235 C 548,284 635,338 745,325 C 842,312 898,236 976,253 C 1028,264 1062,286 1100,294" stroke-width="1.1" opacity="0.54" />
+        <path d="M -20,230 C 48,244 120,318 230,334 C 324,346 402,266 485,258 C 546,305 635,356 745,344 C 845,332 902,256 980,274 C 1030,285 1064,304 1100,312" stroke-width="1" opacity="0.42" />
+
+        <path d="M 60,425 C 185,375 315,325 465,330 C 575,334 655,382 775,365 C 885,350 975,310 1100,335" stroke-width="2" opacity="0.85" />
+        <path d="M 145,425 C 255,382 365,342 485,348 C 585,353 665,396 785,380 C 890,366 980,328 1100,352" stroke-width="1.3" opacity="0.68" />
+        <path d="M 245,425 C 335,390 425,358 515,365 C 600,372 675,408 795,396 C 895,385 985,348 1100,370" stroke-width="1.1" opacity="0.5" />
+        <path d="M 355,425 C 425,398 490,376 555,384 C 625,392 690,416 810,410 C 905,404 990,368 1100,388" stroke-width="1" opacity="0.36" />
+      </g>
+
+      <!-- 사대 ~ 145m 과녁 지면 -->
+      <rect x="0" y="425" width="1080" height="125" fill="url(#nightGroundGrad)" />
+      <line x1="0" y1="425" x2="1080" y2="425" stroke="#e3b857" stroke-width="2" opacity="0.75" />
+
+      <!-- 거리 눈금 -->
+      <g fill="#e2e8f0" font-size="11" font-weight="700" opacity="0.92">
+        <line x1="130" y1="425" x2="130" y2="435" stroke="#e2e8f0" stroke-width="1.5" />
+        <text x="118" y="449">사대</text>
+
+        <line x1="340" y1="425" x2="340" y2="432" stroke="#cbd5e1" stroke-width="1" />
+        <text x="328" y="446">40m</text>
+
+        <line x1="550" y1="425" x2="550" y2="432" stroke="#cbd5e1" stroke-width="1" />
+        <text x="538" y="446">80m</text>
+
+        <line x1="750" y1="425" x2="750" y2="432" stroke="#cbd5e1" stroke-width="1" />
+        <text x="736" y="446">115m</text>
+
+        <line x1="950" y1="425" x2="950" y2="436" stroke="#f2d680" stroke-width="2" />
+        <text x="932" y="450" fill="#f2d680">145m</text>
+      </g>
+
+      <!-- 국궁 과녁 -->
+      <g id="koreanTarget" transform="translate(950, 326)">
+        <rect x="-4" y="24" width="8" height="75" fill="#57534e" />
+        <rect x="-18" y="95" width="36" height="6" rx="2" fill="#292524" />
+        <rect x="-24" y="-44" width="48" height="68" fill="#ffffff" stroke="#090d16" stroke-width="2.5" />
+        <rect x="-18" y="-38" width="36" height="10" fill="#090d16" />
+        <rect x="-18" y="-22" width="36" height="40" fill="#090d16" />
+        <circle id="hongsimCircle" cx="0" cy="-2" r="14" fill="#ff0000" />
+      </g>
+
+      <!-- 탄도 궤적 점선 -->
+      <path id="trajectoryLine" d="" fill="none" stroke="#f2d680" stroke-width="2" stroke-dasharray="5,6" opacity="0.82" />
+
+      <!-- 날아가는 화살 -->
+      <g id="flyingArrow" transform="translate(144, 378)" opacity="0">
+        <line x1="-22" y1="0" x2="22" y2="0" stroke="#fef3c7" stroke-width="3" stroke-linecap="round" />
+        <polygon points="22,-4 32,0 22,4" fill="#f8fafc" stroke="#1e293b" stroke-width="1" />
+        <polygon points="-22,0 -30,-5 -26,0 -30,5" fill="#ef4444" />
+      </g>
+
+      <!-- 궁수 및 국궁 -->
+      <g id="archer" transform="translate(130, 425)">
+        <circle cx="0" cy="-70" r="9" fill="#f8fafc" />
+        <path d="M-6,-60 L6,-60 L10,-27 L-10,-27 Z" fill="#f8fafc" />
+        <path d="M-4,-27 L-13,0 M4,-27 L13,0" stroke="#f8fafc" stroke-width="5" stroke-linecap="round" />
+
+        <g id="bowGroup" transform="translate(14, -47)">
+          <path
+            id="bowCurve"
+            d="M 2,-32 C 18,-22 14,-8 12,0 C 14,8 18,22 2,32"
+            fill="none"
+            stroke="url(#hornBowGrad)"
+            stroke-width="4.5"
+            stroke-linecap="round"
+          />
+          <line id="bowString" x1="2" y1="-32" x2="2" y2="32" stroke="#f8fafc" stroke-width="1.5" />
+          <g id="nockedArrow">
+            <line id="nockShaft" x1="-18" y1="0" x2="22" y2="0" stroke="#fde68a" stroke-width="2.6" />
+            <polygon id="nockHead" points="22,-3.8 31,0 22,3.8" fill="#f8fafc" stroke="#334155" stroke-width="0.8" />
+            <polygon id="nockFeather" points="-18,0 -26,-5 -22,0 -26,5" fill="#ef4444" />
+          </g>
+        </g>
+      </g>
+
+      <!-- 꽂힌 화살 표시 -->
+      <g id="stuckGroup"></g>
+
+      <!-- 상태 메시지 -->
+      <g transform="translate(540, 56)">
+        <rect x="-295" y="-22" width="590" height="40" rx="10" fill="#111418" fill-opacity="0.88" stroke="#e3b857" stroke-width="1.5" />
+        <text id="msgText" x="0" y="3" text-anchor="middle" fill="#f8fafc" font-size="13.5" font-weight="700">
+          발시 버튼을 누른 채 당겼다가 놓으면 발시됩니다! 오래 잡으면 조준이 떨립니다.
+        </text>
+      </g>
+    </svg>
+  </div>
+
+  <p class="footer-note">
+    조작: <strong>발시 버튼</strong> 또는 <strong>Space</strong>를 누른 채 당겼다가 놓으세요 | 만작 후 오래 유지하면 조준 각도가 떨립니다.
+  </p>
+
+  <script>
+    (() => {
+      const bowSelect = document.getElementById("bowSelect");
+      const arrowSelect = document.getElementById("arrowSelect");
+      const drawSlider = document.getElementById("drawSlider");
+      const angleSlider = document.getElementById("angleSlider");
+      const holdShootBtn = document.getElementById("holdShootBtn");
+      const resetBtn = document.getElementById("resetBtn");
+
+      const estRangeEl = document.getElementById("estRange");
+      const scoreEl = document.getElementById("score");
+      const arrowsLeftEl = document.getElementById("arrowsLeft");
+      const windValEl = document.getElementById("windVal");
+      const tremorStateEl = document.getElementById("tremorState");
+      const drawPctEl = document.getElementById("drawPct");
+      const angleDegEl = document.getElementById("angleDeg");
+
+      const bowGroup = document.getElementById("bowGroup");
+      const bowString = document.getElementById("bowString");
+      const nockedArrow = document.getElementById("nockedArrow");
+      const nockShaft = document.getElementById("nockShaft");
+      const nockHead = document.getElementById("nockHead");
+      const nockFeather = document.getElementById("nockFeather");
+      const trajectoryLine = document.getElementById("trajectoryLine");
+      const flyingArrow = document.getElementById("flyingArrow");
+      const stuckGroup = document.getElementById("stuckGroup");
+      const msgText = document.getElementById("msgText");
+
+      const LAUNCH_X = 144;
+      const LAUNCH_Y = 378;
+      const GROUND_Y = 425;
+      const TARGET_X = 950;
+      const HONGSIM_Y = 324;
+      const METER_TO_PX = (TARGET_X - LAUNCH_X) / 145;
+      const GRAVITY = 280;
+
+      const BOW_SPECS = {
+        dangung: { name: "단궁", defaultArrow: "5chi_5.5don", powerGain: 0.80, scaleY: 0.86 },
+        junggung: { name: "중궁", defaultArrow: "6chi_6.5don", powerGain: 1.00, scaleY: 1.00 },
+        janggung: { name: "장궁", defaultArrow: "7chi_7.5don", powerGain: 1.14, scaleY: 1.12 },
+        jangjanggung: { name: "장장궁", defaultArrow: "8chi_7.5don", powerGain: 1.25, scaleY: 1.22 }
+      };
+
+      const ARROW_SPECS = {
+        "5chi_5.5don": { label: "5치 5.5돈", speedMult: 0.92, windMult: 1.15, shaftLen: 34 },
+        "6chi_6.5don": { label: "6치 6.5돈", speedMult: 1.00, windMult: 1.00, shaftLen: 40 },
+        "7chi_7.5don": { label: "7치 7.5돈", speedMult: 1.06, windMult: 0.90, shaftLen: 46 },
+        "8chi_7.5don": { label: "8치 7.5돈", speedMult: 1.11, windMult: 0.82, shaftLen: 52 }
+      };
+
+      const REF_RAD = (25 * Math.PI) / 180;
+      const REF_DX = TARGET_X - LAUNCH_X;
+      const REF_DY = LAUNCH_Y - HONGSIM_Y;
+      const REF_T = Math.sqrt((2 * (REF_DX * Math.tan(REF_RAD) - REF_DY)) / GRAVITY);
+      const REF_SPEED = REF_DX / (REF_T * Math.cos(REF_RAD));
+
+      let score = 0;
+      let arrowsLeft = 5;
+      let wind = 0;
+      let flying = false;
+      let isHolding = false;
+      let holdDuration = 0; // 당김 유지 누적 시간(초)
+      let currentDrawRatio = 1.0;
+      let tremorOffsetDeg = 0;
+      let animId = null;
+      let lastLoopTime = performance.now();
+
+      function randomWind() {
+        return Number(((Math.random() - 0.5) * 3.6).toFixed(1));
+      }
+
+      function computeTremorDeg(holdSec, drawRatio) {
+        // 1.5초 이상 당김을 유지하면 손 떨림 시작(당김 비율이 높을수록 떨림이 더 커짐)
+        const startSec = 1.5;
+        if (!isHolding || holdSec <= startSec) return 0;
+        const overSec = holdSec - startSec;
+        const amp = Math.min(7.5, overSec * 2.4) * (0.5 + 0.5 * drawRatio);
+        return Math.sin(holdSec * 27) * amp + Math.cos(holdSec * 41) * (amp * 0.45);
+      }
+
+      function getPhysicsParams() {
+        const bow = BOW_SPECS[bowSelect.value];
+        const arrow = ARROW_SPECS[arrowSelect.value];
+        const baseDeg = Number(angleSlider.value);
+        const effectiveDeg = Math.max(2, Math.min(70, baseDeg + tremorOffsetDeg));
+        const rad = (effectiveDeg * Math.PI) / 180;
+
+        const speed = REF_SPEED * currentDrawRatio * bow.powerGain * arrow.speedMult;
+        const vx = Math.cos(rad) * speed + wind * 14 * arrow.windMult;
+        const vy = -Math.sin(rad) * speed;
+
+        const noWindVx = Math.cos(rad) * speed;
+        const flightTimeGround = (-vy + Math.sqrt(Math.max(0, vy * vy + 2 * GRAVITY * (GROUND_Y - LAUNCH_Y)))) / GRAVITY;
+        const estMeters = Math.max(0, Math.round((noWindVx * flightTimeGround) / METER_TO_PX));
+
+        return { bow, arrow, effectiveDeg, rad, vx, vy, estMeters };
+      }
+
+      function updateVisuals() {
+        const { bow, arrow, effectiveDeg, estMeters } = getPhysicsParams();
+        const pct = Math.round(currentDrawRatio * 100);
+        drawPctEl.textContent = `${pct}%`;
+        angleDegEl.textContent = `${Math.round(effectiveDeg)}°`;
+        estRangeEl.textContent = `${estMeters}m`;
+
+        const absTremor = Math.abs(tremorOffsetDeg);
+        if (absTremor >= 2.2) {
+          tremorStateEl.textContent = "심한 떨림!";
+          tremorStateEl.className = "tremor-warn";
+        } else if (absTremor > 0.15) {
+          tremorStateEl.textContent = "조준 떨림";
+          tremorStateEl.className = "tremor-warn";
+        } else {
+          tremorStateEl.textContent = "안정";
+          tremorStateEl.className = "";
+        }
+
+        bowGroup.setAttribute("transform", `translate(14, -47) rotate(${-effectiveDeg.toFixed(2)}) scale(1, ${bow.scaleY})`);
+
+        const pullPx = currentDrawRatio * 16;
+        const stringX = 2 - pullPx;
+        bowString.setAttribute("x1", "2");
+        bowString.setAttribute("y1", "-32");
+        bowString.setAttribute("x2", String(stringX.toFixed(1)));
+        bowString.setAttribute("y2", "32");
+
+        const halfLen = arrow.shaftLen / 2;
+        nockShaft.setAttribute("x1", String(-halfLen));
+        nockShaft.setAttribute("x2", String(halfLen));
+        nockHead.setAttribute("points", `${halfLen},-4 ${halfLen + 9},0 ${halfLen},4`);
+        nockFeather.setAttribute("points", `${-halfLen},0 ${-halfLen - 8},-5 ${-halfLen - 4},0 ${-halfLen - 8},5`);
+        nockedArrow.setAttribute("transform", `translate(${(-pullPx * 0.75).toFixed(1)}, 0)`);
+
+        updateTrajectory();
+      }
+
+      function updateTrajectory() {
+        if (flying) {
+          trajectoryLine.setAttribute("d", "");
+          return;
+        }
+        const { vx, vy } = getPhysicsParams();
+        let d = "";
+        const steps = 20;
+        const dt = 0.065;
+        for (let i = 0; i <= steps; i++) {
+          const t = i * dt;
+          const x = LAUNCH_X + vx * t;
+          const y = LAUNCH_Y + vy * t + 0.5 * GRAVITY * t * t;
+          if (y > GROUND_Y || x > 1060) break;
+          d += `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)} `;
+        }
+        trajectoryLine.setAttribute("d", d.trim());
+      }
+
+      function addStuckArrow(x, y, deg, color = "#fef3c7") {
+        const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.setAttribute("transform", `translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${deg.toFixed(1)})`);
+
+        const shaft = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        shaft.setAttribute("x1", "-22");
+        shaft.setAttribute("y1", "0");
+        shaft.setAttribute("x2", "4");
+        shaft.setAttribute("y2", "0");
+        shaft.setAttribute("stroke", color);
+        shaft.setAttribute("stroke-width", "2.6");
+
+        const feather = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+        feather.setAttribute("points", "-22,0 -29,-4 -26,0 -29,4");
+        feather.setAttribute("fill", "#ef4444");
+
+        g.appendChild(shaft);
+        g.appendChild(feather);
+        stuckGroup.appendChild(g);
+      }
+
+      function judgeArrow(x, y, deg) {
+        const dx = Math.abs(x - TARGET_X);
+        const dy = Math.abs(y - HONGSIM_Y);
+        const distFromHongsim = Math.hypot(dx, dy);
+
+        if (distFromHongsim <= 14) {
+          score += 100;
+          scoreEl.textContent = String(score);
+          addStuckArrow(x, y, deg);
+          msgText.textContent = "홍심 관중! (+100점)";
+        } else if (dx <= 18 && y >= 288 && y <= 344) {
+          score += 50;
+          scoreEl.textContent = String(score);
+          addStuckArrow(x, y, deg);
+          msgText.textContent = "과녁 명중! (+50점)";
+        } else {
+          if (y >= GROUND_Y - 2) {
+            addStuckArrow(x, GROUND_Y - 2, deg, "#d6d3d1");
+          }
+          const landedMeters = Math.max(0, Math.round((x - LAUNCH_X) / METER_TO_PX));
+          msgText.textContent = landedMeters < 145
+            ? `${landedMeters}m 지점 낙하 — 활·화살 조합이나 당김·각도를 조절해 보세요.`
+            : `${landedMeters}m 지점 통과 — 활·화살 조합이나 당김·각도를 줄여보세요.`;
+        }
+      }
+
+      function startDrawing() {
+        if (flying || arrowsLeft <= 0 || isHolding) return;
+        isHolding = true;
+        holdDuration = 0;
+        currentDrawRatio = 0.35;
+        tremorOffsetDeg = 0;
+        holdShootBtn.classList.add("drawing");
+        holdShootBtn.textContent = "당기는 중… (놓으면 발시)";
+        msgText.textContent = "활시위를 당기는 중입니다! 너무 오래 잡으면 조준이 떨립니다.";
+      }
+
+      function releaseAndFire() {
+        if (!isHolding) return;
+        isHolding = false;
+        holdShootBtn.classList.remove("drawing");
+        holdShootBtn.textContent = "누르고 당기기 → 놓으면 발시 (Space)";
+
+        if (flying || arrowsLeft <= 0) return;
+
+        flying = true;
+        arrowsLeft -= 1;
+        arrowsLeftEl.textContent = String(arrowsLeft);
+        trajectoryLine.setAttribute("d", "");
+        nockedArrow.setAttribute("opacity", "0");
+
+        const { vx, vy } = getPhysicsParams();
+        tremorOffsetDeg = 0;
+        holdDuration = 0;
+
+        let t = 0;
+        let last = performance.now();
+
+        function frame(now) {
+          const dt = Math.min((now - last) / 1000, 0.04);
+          last = now;
+          t += dt;
+
+          const x = LAUNCH_X + vx * t;
+          const y = LAUNCH_Y + vy * t + 0.5 * GRAVITY * t * t;
+          const curVy = vy + GRAVITY * t;
+          const deg = (Math.atan2(curVy, vx) * 180) / Math.PI;
+
+          flyingArrow.setAttribute("opacity", "1");
+          flyingArrow.setAttribute("transform", `translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${deg.toFixed(1)})`);
+
+          const hitTargetPlane = x >= TARGET_X - 8 && y >= 282 && y <= 350;
+          if (hitTargetPlane || y >= GROUND_Y || x >= 1070 || x < 0) {
+            flying = false;
+            flyingArrow.setAttribute("opacity", "0");
+            judgeArrow(Math.min(x, 1065), Math.min(y, GROUND_Y), deg);
+
+            if (arrowsLeft > 0) {
+              wind = randomWind();
+              windValEl.textContent = `${wind > 0 ? "+" : ""}${wind.toFixed(1)} m/s`;
+              currentDrawRatio = Number(drawSlider.value) / 100;
+              nockedArrow.setAttribute("opacity", "1");
+              updateVisuals();
+            } else {
+              msgText.textContent = `5시 종료! 최종 점수: ${score}점 — [초기화]로 다시 시작하세요.`;
+            }
+            return;
+          }
+
+          requestAnimationFrame(frame);
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      function mainLoop(now) {
+        const dt = Math.min((now - lastLoopTime) / 1000, 0.05);
+        lastLoopTime = now;
+
+        if (!flying && isHolding) {
+          holdDuration += dt;
+          const targetMax = Number(drawSlider.value) / 100;
+          // 약 0.9초에 걸쳐 설정된 최대 당김 세기까지 당김
+          currentDrawRatio = Math.min(targetMax, 0.35 + holdDuration * 0.75);
+          tremorOffsetDeg = computeTremorDeg(holdDuration, currentDrawRatio);
+          updateVisuals();
+        }
+
+        animId = requestAnimationFrame(mainLoop);
+      }
+
+      function resetGame() {
+        if (animId) cancelAnimationFrame(animId);
+        isHolding = false;
+        holdDuration = 0;
+        tremorOffsetDeg = 0;
+        flying = false;
+        score = 0;
+        arrowsLeft = 5;
+        wind = randomWind();
+        currentDrawRatio = Number(drawSlider.value) / 100;
+
+        holdShootBtn.classList.remove("drawing");
+        holdShootBtn.textContent = "누르고 당기기 → 놓으면 발시 (Space)";
+        scoreEl.textContent = "0";
+        arrowsLeftEl.textContent = "5";
+        windValEl.textContent = `${wind > 0 ? "+" : ""}${wind.toFixed(1)} m/s`;
+        stuckGroup.innerHTML = "";
+        flyingArrow.setAttribute("opacity", "0");
+        nockedArrow.setAttribute("opacity", "1");
+        updateVisuals();
+        msgText.textContent = "발시 버튼을 누른 채 당겼다가 놓으면 발시됩니다! 오래 잡으면 조준이 떨립니다.";
+
+        lastLoopTime = performance.now();
+        animId = requestAnimationFrame(mainLoop);
+      }
+
+      bowSelect.addEventListener("change", () => {
+        const spec = BOW_SPECS[bowSelect.value];
+        if (spec && spec.defaultArrow) {
+          arrowSelect.value = spec.defaultArrow;
+        }
+        updateVisuals();
+      });
+      arrowSelect.addEventListener("change", updateVisuals);
+      drawSlider.addEventListener("input", () => {
+        if (!isHolding) {
+          currentDrawRatio = Number(drawSlider.value) / 100;
+        }
+        updateVisuals();
+      });
+      angleSlider.addEventListener("input", updateVisuals);
+
+      holdShootBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        startDrawing();
+      });
+      window.addEventListener("pointerup", () => {
+        if (isHolding) releaseAndFire();
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          if (!e.repeat) startDrawing();
+        }
+      });
+      window.addEventListener("keyup", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          releaseAndFire();
+        }
+      });
+
+      resetBtn.addEventListener("click", resetGame);
+
+      resetGame();
+    })();
+  </script>
+</body>
+</html>
