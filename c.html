@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>국궁 145M — 90도 회전 사대 SVG 시뮬레이션</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      background: #0b0c0e;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      height: 100dvh;
+      max-height: 100dvh;
+      padding: 8px 12px;
+      gap: 6px;
+      overflow: hidden;
+    }
+    .panel {
+      width: 100%;
+      max-width: 1280px;
+      background: #141619;
+      border: 1px solid rgba(218, 178, 92, 0.35);
+      border-radius: 10px;
+      padding: 6px 12px;
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex-shrink: 0;
+    }
+    .panel::-webkit-scrollbar { display: none; }
+    .telemetry {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+    .telemetry span strong {
+      color: #e3b857;
+      font-size: 13px;
+      margin-left: 3px;
+    }
+    .telemetry span strong.tremor-warn {
+      color: #f87171;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    select, input[type="range"] {
+      accent-color: #e3b857;
+      cursor: pointer;
+    }
+    select {
+      background: #0d0f12;
+      color: #f8fafc;
+      border: 1px solid rgba(218, 178, 92, 0.4);
+      border-radius: 6px;
+      padding: 3px 6px;
+      font-size: 11.5px;
+    }
+    input[type="range"] {
+      width: 58px;
+    }
+    button {
+      background: #d4a64a;
+      color: #111316;
+      border: none;
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      touch-action: none;
+    }
+    button:hover { background: #c09137; }
+    button.drawing {
+      background: #ef4444;
+      color: #ffffff;
+    }
+    button.secondary {
+      background: #23272e;
+      color: #f8fafc;
+      border: 1px solid rgba(218, 178, 92, 0.3);
+    }
+    button.secondary:hover { background: #303640; }
+    .home-btn {
+      text-decoration: none;
+      background: #23272e;
+      color: #f2d680;
+      border: 1px solid rgba(227, 184, 87, 0.5);
+      border-radius: 7px;
+      padding: 5px 9px;
+      font-size: 11.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .home-btn:hover { background: #303640; }
+
+    .svg-box {
+      width: 100%;
+      max-width: 1280px;
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid rgba(218, 178, 92, 0.35);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7);
+      background: #101113;
+    }
+    svg#gameSvg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-height: calc(100dvh - 68px);
+      object-fit: contain;
+      cursor: crosshair;
+      touch-action: none;
+    }
+    #svgHomeBtn {
+      cursor: pointer;
+    }
+    #svgHomeBtn:hover rect {
+      fill: #262930;
+      stroke: #f6dc8b;
+    }
+
+    #summaryModal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 40;
+      backdrop-filter: blur(4px);
+    }
+    #summaryModal.open { display: flex; }
+    .modal-card {
+      width: min(440px, 100%);
+      background: #16181c;
+      border: 1px solid #e3b857;
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+    }
+    .modal-card h2 {
+      font-size: 17px;
+      color: #e3b857;
+      margin-bottom: 4px;
+    }
+    .modal-sub {
+      font-size: 12px;
+      color: #9aa5b4;
+      margin-bottom: 12px;
+    }
+    .shot-list {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .shot-pill {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid #303741;
+      border-radius: 8px;
+      padding: 7px 4px;
+      text-align: center;
+      font-size: 11px;
+    }
+    .shot-pill strong {
+      display: block;
+      font-size: 13px;
+      color: #e3b857;
+      margin-top: 2px;
+    }
+    .modal-total {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: rgba(212, 166, 74, 0.14);
+      border: 1px solid rgba(227, 184, 87, 0.45);
+      margin-bottom: 14px;
+      font-size: 13.5px;
+    }
+    .modal-total strong {
+      font-size: 18px;
+      color: #f2d680;
+    }
+    .modal-btn-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .footer-note {
+      font-size: 10.5px;
+      color: #9aa5b4;
+      text-align: center;
+      line-height: 1.2;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <div class="telemetry">
+      <span>과녁<strong>145m</strong></span>
+      <span>점수<strong id="scoreVal">0</strong></span>
+      <span>시수<strong id="roundVal">1/5</strong></span>
+      <span>바람<strong id="windVal">0.0 m/s</strong></span>
+      <span>떨림<strong id="tremorState">안정</strong></span>
+    </div>
+
+    <div class="controls">
+      <label>
+        활터
+        <select id="terrainSelect">
+          <option value="grass" selected>잔디 활터</option>
+          <option value="pond">연못 활터</option>
+          <option value="valley">깊은 계곡</option>
+        </select>
+      </label>
+      <label>
+        과녁
+        <select id="targetSelect">
+          <option value="0" selected>1관</option>
+          <option value="1">2관</option>
+          <option value="2">3관</option>
+          <option value="3">4관</option>
+          <option value="4">동관</option>
+        </select>
+      </label>
+      <label>
+        활
+        <select id="bowSelect">
+          <option value="short">단궁</option>
+          <option value="medium" selected>중궁</option>
+          <option value="long">장궁</option>
+          <option value="verylong">장장궁</option>
+        </select>
+      </label>
+      <label>
+        장력
+        <input id="poundageSlider" type="range" min="30" max="100" step="5" value="70" />
+        <span id="poundageVal">70lb</span>
+      </label>
+      <label>
+        화살
+        <select id="arrowChiSelect">
+          <option value="4">4치</option>
+          <option value="5">5치</option>
+          <option value="6">6치</option>
+          <option value="7" selected>7치</option>
+          <option value="8">8치</option>
+          <option value="9">9치</option>
+        </select>
+      </label>
+      <label>
+        당김
+        <input id="drawSlider" type="range" min="35" max="100" value="100" />
+        <span id="drawPct">100%</span>
+      </label>
+      <label>
+        각도
+        <input id="angleSlider" type="range" min="1" max="16" step="0.5" value="5.5" />
+        <span id="angleDeg">5.5°</span>
+      </label>
+      <button id="holdShootBtn" type="button">누르고 당기기 → 놓으면 발시 (Space)</button>
+      <button id="soundToggleBtn" class="secondary" type="button">🔊 소리</button>
+      <button id="resetBtn" class="secondary" type="button">초기화</button>
+      <a href="./index.html" class="home-btn" title="메인 화면으로 이동">🏠 홈</a>
+    </div>
+  </div>
+
+  <div class="svg-box">
+    <svg id="gameSvg" viewBox="0 0 1280 560" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="goldMoonGrad" cx="38%" cy="35%" r="62%">
+          <stop offset="0%" stop-color="#f5df93" />
+          <stop offset="58%" stop-color="#d8ab4e" />
+          <stop offset="100%" stop-color="#9e7428" />
+        </radialGradient>
+        <linearGradient id="pondWaterGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#1f353d" />
+          <stop offset="100%" stop-color="#11181c" />
+        </linearGradient>
+        <linearGradient id="hornBowGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#f2d680" />
+          <stop offset="55%" stop-color="#b8842c" />
+          <stop offset="100%" stop-color="#694312" />
+        </linearGradient>
+      </defs>
+
+      <!-- 금빛 라인아트 밤하늘 배경 -->
+      <rect x="0" y="0" width="1280" height="560" fill="#101113" />
+      <g id="starField"></g>
+
+      <!-- 상단 보름달 -->
+      <g id="moonGroup" transform="translate(1035, 86)">
+        <circle cx="0" cy="0" r="38" fill="url(#goldMoonGrad)" stroke="#ebd086" stroke-width="1.2" opacity="0.96" />
+        <circle cx="-10" cy="-8" r="9" fill="#8f661e" opacity="0.22" />
+        <circle cx="11" cy="8" r="12" fill="#7c5617" opacity="0.18" />
+        <circle cx="6" cy="-12" r="6" fill="#fff0ba" opacity="0.25" />
+      </g>
+
+      <!-- 금빛 등고선 산세 (위쪽 과녁 배후 산세 & 아래쪽 사대 주변 산세) -->
+      <g id="goldContourMountains" fill="none" stroke="#d9b259" stroke-linecap="round" stroke-linejoin="round"></g>
+
+      <!-- 지형 특수 효과 (연못 / 계곡) -->
+      <g id="pondLayer" opacity="0">
+        <polygon id="pondPoly" points="430,210 850,210 920,330 360,330" fill="url(#pondWaterGrad)" stroke="#d9b259" stroke-width="1.3" opacity="0.88" />
+        <g id="pondRipples" stroke="#ebd086" stroke-width="1.2" opacity="0.4"></g>
+      </g>
+      <g id="valleyLayer" opacity="0">
+        <path d="M 640,120 Q 615,240 640,380" fill="none" stroke="#d9b259" stroke-width="1.8" stroke-dasharray="8,6" opacity="0.55" />
+      </g>
+
+      <!-- 거리 마커 라인 (145m 과녁선 · 100m · 50m) -->
+      <g id="distanceLines"></g>
+
+      <!-- 145M 위쪽 1~4관 및 동관 과녁 -->
+      <g id="targetsLayer"></g>
+
+      <!-- 비행 중 및 꽂힌 화살 -->
+      <g id="arrowsLayer"></g>
+
+      <!-- 탄도 궤적 점선 -->
+      <path id="trajectoryLine" d="" fill="none" stroke="#f2d680" stroke-width="1.8" stroke-dasharray="5,6" opacity="0.8" />
+
+      <!-- 조준 레티클 -->
+      <g id="aimReticle" transform="translate(640, 145)">
+        <circle id="reticleRing" cx="0" cy="0" r="11" fill="none" stroke="#f2d680" stroke-width="1.5" opacity="0.85" />
+        <line x1="-16" y1="0" x2="-6" y2="0" stroke="#f2d680" stroke-width="1.2" opacity="0.85" />
+        <line x1="6" y1="0" x2="16" y2="0" stroke="#f2d680" stroke-width="1.2" opacity="0.85" />
+        <line x1="0" y1="-16" x2="0" y2="-6" stroke="#f2d680" stroke-width="1.2" opacity="0.85" />
+        <line x1="0" y1="6" x2="0" y2="16" stroke="#f2d680" stroke-width="1.2" opacity="0.85" />
+      </g>
+
+      <!-- 아래쪽 한옥 사대 정자 & 건물 안 궁수들이 위쪽 과녁을 향해 활 당김 -->
+      <g id="pavilionArtwork" transform="translate(335, 344)" stroke="#e0ba60" stroke-linecap="round" stroke-linejoin="round" fill="#101113">
+        <!-- 좌우 담장 -->
+        <path d="M -95,124 L 18,112 L 18,148 L -95,162 Z" stroke-width="1.5" />
+        <path d="M 592,112 L 705,124 L 705,162 L 592,148 Z" stroke-width="1.5" />
+
+        <!-- 기단 -->
+        <polygon points="16,144 594,144 632,162 -22,162" stroke-width="2" />
+        <line x1="-22" y1="162" x2="-22" y2="176" stroke-width="1.8" />
+        <line x1="632" y1="162" x2="632" y2="176" stroke-width="1.8" />
+        <line x1="-22" y1="176" x2="632" y2="176" stroke-width="1.8" />
+
+        <!-- 마루 -->
+        <polygon points="34,136 576,136 604,148 6,148" fill="#16181c" stroke-width="1.5" />
+
+        <!-- 기둥 -->
+        <rect x="46"  y="46" width="9" height="92" stroke-width="1.7" />
+        <rect x="158" y="42" width="9" height="96" stroke-width="1.7" />
+        <rect x="270" y="38" width="9" height="100" stroke-width="1.7" />
+        <rect x="382" y="38" width="9" height="100" stroke-width="1.7" />
+        <rect x="494" y="42" width="9" height="96" stroke-width="1.7" />
+        <rect x="562" y="46" width="8" height="92" stroke-width="1.7" />
+
+        <!-- 현판 & 창호 격자 -->
+        <rect x="286" y="44" width="88" height="18" stroke-width="1.4" />
+        <line x1="294" y1="53" x2="366" y2="53" stroke-width="1.1" />
+        <g stroke-width="1.05" opacity="0.72">
+          <rect x="64"  y="76" width="84" height="52" fill="none" />
+          <line x1="106" y1="76" x2="106" y2="128" />
+          <line x1="64"  y1="102" x2="148" y2="102" />
+          <rect x="462" y="76" width="90" height="52" fill="none" />
+          <line x1="507" y1="76" x2="507" y2="128" />
+          <line x1="462" y1="102" x2="552" y2="102" />
+        </g>
+
+        <!-- 건물 안 좌측 궁수 (위쪽 과녁을 향해 활 당김) -->
+        <g id="buildingArcherLeft" transform="translate(214, 114)" stroke-width="1.5">
+          <circle cx="0" cy="-34" r="5.5" />
+          <path d="M -6,-27 L 6,-27 L 8,2 L -8,2 Z" />
+          <path d="M -4,2 L -11,22 M 4,2 L 11,22" stroke-width="2" />
+          <path d="M -4,-22 L -12,-38 M 4,-22 L 12,-38" />
+          <g id="leftBowAssembly" transform="translate(0, -40)">
+            <path id="leftBowArc" d="M -28,6 C -14,-10 14,-10 28,6" fill="none" stroke="url(#hornBowGrad)" stroke-width="3.2" />
+            <polyline id="leftBowString" points="-28,6 0,18 28,6" fill="none" stroke="#f8ecc4" stroke-width="1.2" />
+            <line id="leftArrowShaft" x1="0" y1="18" x2="0" y2="-28" stroke="#f2d680" stroke-width="2.2" />
+            <polygon id="leftArrowHead" points="0,-34 -4,-26 4,-26" fill="#f2d680" stroke="none" />
+          </g>
+        </g>
+
+        <!-- 건물 안 중앙 주사 궁수 (위쪽 과녁을 향해 활 당김) -->
+        <g id="buildingArcherCenter" transform="translate(330, 112)" stroke-width="1.6">
+          <circle cx="0" cy="-36" r="6" />
+          <path d="M -7,-29 L 7,-29 L 9,2 L -9,2 Z" />
+          <path d="M -5,2 L -12,24 M 5,2 L 12,24" stroke-width="2.2" />
+          <path d="M -5,-24 L -14,-42 M 5,-24 L 14,-42" />
+          <g id="mainBowAssembly" transform="translate(0, -44)">
+            <path id="mainBowArc" d="M -34,7 C -16,-12 16,-12 34,7" fill="none" stroke="url(#hornBowGrad)" stroke-width="3.8" />
+            <polyline id="mainBowString" points="-34,7 0,21 34,7" fill="none" stroke="#f8ecc4" stroke-width="1.4" />
+            <line id="mainArrowShaft" x1="0" y1="21" x2="0" y2="-34" stroke="#f2d680" stroke-width="2.6" />
+            <polygon id="mainArrowHead" points="0,-42 -5,-32 5,-32" fill="#f2d680" stroke="none" />
+          </g>
+        </g>
+
+        <!-- 건물 안 우측 궁수 (위쪽 과녁을 향해 활 당김) -->
+        <g id="buildingArcherRight" transform="translate(438, 114)" stroke-width="1.5">
+          <circle cx="0" cy="-34" r="5.5" />
+          <path d="M -6,-27 L 6,-27 L 8,2 L -8,2 Z" />
+          <path d="M -4,2 L -11,22 M 4,2 L 11,22" stroke-width="2" />
+          <path d="M -4,-22 L -12,-38 M 4,-22 L 12,-38" />
+          <g id="rightBowAssembly" transform="translate(0, -40)">
+            <path id="rightBowArc" d="M -28,6 C -14,-10 14,-10 28,6" fill="none" stroke="url(#hornBowGrad)" stroke-width="3.2" />
+            <polyline id="rightBowString" points="-28,6 0,18 28,6" fill="none" stroke="#f8ecc4" stroke-width="1.2" />
+            <line id="rightArrowShaft" x1="0" y1="18" x2="0" y2="-28" stroke="#f2d680" stroke-width="2.2" />
+            <polygon id="rightArrowHead" points="0,-34 -4,-26 4,-26" fill="#f2d680" stroke="none" />
+          </g>
+        </g>
+
+        <!-- 팔작지붕 & 용마루/기와 (아래쪽 건물 상부 처마) -->
+        <path d="M -38,48 L 195,-26 L 425,-26 L 648,48 L 616,58 L 415,4 L 205,4 L -6,58 Z" stroke-width="2.1" />
+        <path d="M 195,-26 L 235,-42 L 385,-42 L 425,-26 Z" stroke-width="1.9" />
+        <line x1="195" y1="-26" x2="205" y2="4" stroke-width="1.5" />
+        <line x1="425" y1="-26" x2="415" y2="4" stroke-width="1.5" />
+
+        <!-- 서까래 & 기와골 -->
+        <g stroke-width="1.05" opacity="0.82">
+          <line x1="35"  y1="25"  x2="215" y2="-15" />
+          <line x1="95"  y1="6"   x2="225" y2="-18" />
+          <line x1="155" y1="-12" x2="235" y2="-22" />
+          <line x1="310" y1="-42" x2="310" y2="4" />
+          <line x1="465" y1="-12" x2="385" y2="-22" />
+          <line x1="525" y1="6"   x2="395" y2="-18" />
+          <line x1="585" y1="25"  x2="405" y2="-15" />
+        </g>
+
+        <!-- 처마 끝 기와 장식 -->
+        <g stroke-width="1.15">
+          <circle cx="8"   cy="52" r="2.8" />
+          <circle cx="48"  cy="41" r="2.8" />
+          <circle cx="88"  cy="30" r="2.8" />
+          <circle cx="128" cy="19" r="2.8" />
+          <circle cx="168" cy="9"  r="2.8" />
+          <circle cx="245" cy="-2" r="2.8" />
+          <circle cx="290" cy="-2" r="2.8" />
+          <circle cx="335" cy="-2" r="2.8" />
+          <circle cx="380" cy="-2" r="2.8" />
+          <circle cx="452" cy="9"  r="2.8" />
+          <circle cx="492" cy="19" r="2.8" />
+          <circle cx="532" cy="30" r="2.8" />
+          <circle cx="572" cy="41" r="2.8" />
+          <circle cx="608" cy="52" r="2.8" />
+        </g>
+      </g>
+
+      <!-- 상태 메시지 -->
+      <g transform="translate(595, 36)">
+        <rect x="-345" y="-17" width="690" height="32" rx="10" fill="#121418" fill-opacity="0.9" stroke="#e3b857" stroke-width="1.4" />
+        <text id="msgText" x="0" y="4" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700">
+          화면이나 발시 버튼·Space를 누른 채 당기며 조준하고 놓으면 건물 궁수가 활을 쏩니다!
+        </text>
+      </g>
+
+      <!-- SVG 내부 홈 버튼 -->
+      <g id="svgHomeBtn" transform="translate(1152, 20)" role="link" tabindex="0" aria-label="홈으로 이동">
+        <rect x="0" y="0" width="96" height="34" rx="9" fill="#14161a" fill-opacity="0.92" stroke="#e3b857" stroke-width="1.5" />
+        <path d="M 18,20 L 18,13 L 25,8 L 32,13 L 32,20 L 27,20 L 27,15 L 23,15 L 23,20 Z" fill="none" stroke="#f2d680" stroke-width="1.6" stroke-linejoin="round" />
+        <text x="58" y="22" text-anchor="middle" fill="#f2d680" font-size="13" font-weight="800">홈</text>
+      </g>
+    </svg>
+  </div>
+
+  <p class="footer-note">
+    조작: <strong>사대 화면/발시 버튼/Space</strong>를 누른 채 당기며 조준하고 놓으세요 | 만작 도달 시 즉시 조준이 떨립니다.
+  </p>
+
+  <div id="summaryModal">
+    <div class="modal-card">
+      <h2>한 순(5발) 사격 기록</h2>
+      <div class="modal-sub" id="summarySubtitle">사대 145M · 잔디 활터 · 70lb 중궁 · 7치</div>
+      <div class="shot-list" id="summaryShots"></div>
+      <div class="modal-total">
+        <span>총 획득 점수</span>
+        <strong id="summaryTotal">0점</strong>
+      </div>
+      <div class="modal-btn-row">
+        <button type="button" id="nextRoundBtn" style="flex:1;">다음 순 시작</button>
+        <button type="button" class="secondary" id="closeModalBtn">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      const VIEW_W = 1280;
+      const VIEW_H = 560;
+      const RANGE_METERS = 145;
+
+      const gameSvg = document.getElementById("gameSvg");
+      const svgHomeBtn = document.getElementById("svgHomeBtn");
+      const starField = document.getElementById("starField");
+      const goldContourMountains = document.getElementById("goldContourMountains");
+      const pondLayer = document.getElementById("pondLayer");
+      const pondPoly = document.getElementById("pondPoly");
+      const pondRipples = document.getElementById("pondRipples");
+      const valleyLayer = document.getElementById("valleyLayer");
+      const distanceLines = document.getElementById("distanceLines");
+      const targetsLayer = document.getElementById("targetsLayer");
+      const arrowsLayer = document.getElementById("arrowsLayer");
+      const trajectoryLine = document.getElementById("trajectoryLine");
+      const aimReticle = document.getElementById("aimReticle");
+      const reticleRing = document.getElementById("reticleRing");
+
+      const leftBowAssembly = document.getElementById("leftBowAssembly");
+      const leftBowArc = document.getElementById("leftBowArc");
+      const leftBowString = document.getElementById("leftBowString");
+      const leftArrowShaft = document.getElementById("leftArrowShaft");
+      const leftArrowHead = document.getElementById("leftArrowHead");
+
+      const mainBowAssembly = document.getElementById("mainBowAssembly");
+      const mainBowArc = document.getElementById("mainBowArc");
+      const mainBowString = document.getElementById("mainBowString");
+      const mainArrowShaft = document.getElementById("mainArrowShaft");
+      const mainArrowHead = document.getElementById("mainArrowHead");
+
+      const rightBowAssembly = document.getElementById("rightBowAssembly");
+      const rightBowArc = document.getElementById("rightBowArc");
+      const rightBowString = document.getElementById("rightBowString");
+      const rightArrowShaft = document.getElementById("rightArrowShaft");
+      const rightArrowHead = document.getElementById("rightArrowHead");
+
+      const msgText = document.getElementById("msgText");
+
+      const scoreVal = document.getElementById("scoreVal");
+      const roundVal = document.getElementById("roundVal");
+      const windVal = document.getElementById("windVal");
+      const tremorState = document.getElementById("tremorState");
+      const poundageVal = document.getElementById("poundageVal");
+      const drawPct = document.getElementById("drawPct");
+      const angleDeg = document.getElementById("angleDeg");
+
+      const terrainSelect = document.getElementById("terrainSelect");
+      const targetSelect = document.getElementById("targetSelect");
+      const bowSelect = document.getElementById("bowSelect");
+      const poundageSlider = document.getElementById("poundageSlider");
+      const arrowChiSelect = document.getElementById("arrowChiSelect");
+      const drawSlider = document.getElementById("drawSlider");
+      const angleSlider = document.getElementById("angleSlider");
+      const holdShootBtn = document.getElementById("holdShootBtn");
+      const soundToggleBtn = document.getElementById("soundToggleBtn");
+      const resetBtn = document.getElementById("resetBtn");
+
+      const summaryModal = document.getElementById("summaryModal");
+      const summaryShots = document.getElementById("summaryShots");
+      const summaryTotal = document.getElementById("summaryTotal");
+      const summarySubtitle = document.getElementById("summarySubtitle");
+
+      const BOW_SPECS = {
+        short:    { name: "단궁", speedFactor: 1.06, swayFactor: 1.18, curveFactor: 0.94, lengthScale: 0.88 },
+        medium:   { name: "중궁", speedFactor: 1.00, swayFactor: 1.00, curveFactor: 1.00, lengthScale: 1.00 },
+        long:     { name: "장궁", speedFactor: 0.96, swayFactor: 0.86, curveFactor: 1.05, lengthScale: 1.14 },
+        verylong: { name: "장장궁", speedFactor: 0.92, swayFactor: 0.78, curveFactor: 1.10, lengthScale: 1.26 }
+      };
+
+      // 90도 회전 구도: 아래쪽 사대(y ≈ 390)에서 위쪽 과녁(y ≈ 115)을 향해 전진
+      const TARGETS = [
+        { id: "gwan1", name: "1관", x: -12.8, y: 2.3,  z: RANGE_METERS, w: 3.1,  h: 2.3,  rOuter: 0.88, rInner: 0.28, hitCount: 0, flagTimer: 0 },
+        { id: "gwan2", name: "2관", x: -4.6,  y: 2.3,  z: RANGE_METERS, w: 3.1,  h: 2.3,  rOuter: 0.88, rInner: 0.28, hitCount: 0, flagTimer: 0 },
+        { id: "gwan3", name: "3관", x: 3.6,   y: 2.3,  z: RANGE_METERS, w: 3.1,  h: 2.3,  rOuter: 0.88, rInner: 0.28, hitCount: 0, flagTimer: 0 },
+        { id: "gwan4", name: "4관", x: 11.8,  y: 2.3,  z: RANGE_METERS, w: 3.1,  h: 2.3,  rOuter: 0.88, rInner: 0.28, hitCount: 0, flagTimer: 0 },
+        { id: "dong",  name: "동관", x: 18.2,  y: 1.85, z: RANGE_METERS, w: 1.75, h: 1.35, rOuter: 0.48, rInner: 0.16, hitCount: 0, flagTimer: 0 }
+      ];
+
+      const state = {
+        terrain: "grass",
+        poundage: 70,
+        bowType: "medium",
+        arrowChi: 7,
+        selectedTargetIdx: 0,
+        windX: 1.1,
+        windZ: -0.4,
+        aimYaw: -0.08,
+        aimPitch: 0.095,
+        isHolding: false,
+        activePointerId: null,
+        holdDuration: 0,
+        fullDrawDuration: 0,
+        currentDrawRatio: 1.0,
+        tremorOffsetDeg: 0,
+        time: 0,
+        soundEnabled: true,
+        arrows: [],
+        shotsThisRound: []
+      };
+
+      function svgEl(tag, attrs = {}) {
+        const el = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) {
+          el.setAttribute(k, String(v));
+        }
+        return el;
+      }
+
+      function buildStarField() {
+        starField.innerHTML = "";
+        let seed = 14590;
+        const rand = () => {
+          seed = (seed * 16807) % 2147483647;
+          return (seed - 1) / 2147483646;
+        };
+        for (let i = 0; i < 110; i++) {
+          const cx = rand() * VIEW_W;
+          const cy = rand() * (VIEW_H * 0.52);
+          const r = 0.6 + rand() * 1.25;
+          const op = 0.25 + rand() * 0.65;
+          starField.appendChild(svgEl("circle", {
+            cx: cx.toFixed(1),
+            cy: cy.toFixed(1),
+            r: r.toFixed(1),
+            fill: "#f2d680",
+            opacity: op.toFixed(2)
+          }));
+        }
+      }
+
+      // 90도 회전 구도: 위쪽 과녁 뒤편 능선과 아래쪽 사대 주변 등고선 산세
+      function buildGoldContourMountains(pitchShiftPx) {
+        goldContourMountains.innerHTML = "";
+        const s = pitchShiftPx * 0.45;
+
+        // 상단 과녁 뒤쪽 산맥 등고선
+        for (let i = 0; i < 9; i++) {
+          const dY = i * 9;
+          const op = Math.max(0.22, 0.78 - i * 0.06);
+          const d = `M -20,${135 + dY + s} C 110,${75 + dY * 0.7 + s} 240,${125 + dY * 0.8 + s} 410,${92 + dY * 0.65 + s} C 560,${62 + dY * 0.6 + s} 710,${118 + dY * 0.8 + s} 890,${86 + dY * 0.7 + s} C 1050,${58 + dY * 0.6 + s} 1180,${98 + dY * 0.75 + s} 1300,${82 + dY * 0.7 + s}`;
+          goldContourMountains.appendChild(svgEl("path", {
+            d,
+            "stroke-width": i === 0 ? "1.8" : "1.05",
+            opacity: op.toFixed(2)
+          }));
+        }
+
+        // 하단 사대 양옆 및 앞쪽 등고선 산세
+        for (let i = 0; i < 10; i++) {
+          const dY = i * 12;
+          const op = Math.max(0.25, 0.88 - i * 0.055);
+          const d = `M -20,${330 + dY + s * 0.5} C 90,${285 + dY * 0.8 + s * 0.5} 190,${375 + dY * 0.9 + s * 0.5} 320,${350 + dY * 0.85 + s * 0.5} L 320,${520 + dY} M 960,${350 + dY * 0.85 + s * 0.5} C 1080,${320 + dY * 0.8 + s * 0.5} 1190,${275 + dY * 0.75 + s * 0.5} 1300,${295 + dY * 0.8 + s * 0.5}`;
+          goldContourMountains.appendChild(svgEl("path", {
+            d,
+            "stroke-width": i === 0 ? "1.9" : "1.1",
+            opacity: op.toFixed(2)
+          }));
+        }
+      }
+
+      let audioCtx = null;
+      function ensureAudio() {
+        if (!state.soundEnabled) return null;
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) audioCtx = new AudioContextClass();
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playDrawTick(progress) {
+        const ctxA = ensureAudio();
+        if (!ctxA) return;
+        const now = ctxA.currentTime;
+        const osc = ctxA.createOscillator();
+        const gain = ctxA.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(135 + progress * 90, now);
+        osc.frequency.exponentialRampToValueAtTime(175 + progress * 110, now + 0.05);
+        gain.gain.setValueAtTime(0.025, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+        osc.connect(gain);
+        gain.connect(ctxA.destination);
+        osc.start(now);
+        osc.stop(now + 0.06);
+      }
+
+      function playBowRelease(power) {
+        const ctxA = ensureAudio();
+        if (!ctxA) return;
+        const now = ctxA.currentTime;
+
+        const osc = ctxA.createOscillator();
+        const gain = ctxA.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(190 + power * 80, now);
+        osc.frequency.exponentialRampToValueAtTime(68, now + 0.14);
+        gain.gain.setValueAtTime(0.09 * Math.max(0.35, power), now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.connect(gain);
+        gain.connect(ctxA.destination);
+        osc.start(now);
+        osc.stop(now + 0.16);
+
+        const bufferSize = Math.floor(ctxA.sampleRate * 0.16);
+        const noiseBuffer = ctxA.createBuffer(1, bufferSize, ctxA.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+        }
+        const noise = ctxA.createBufferSource();
+        noise.buffer = noiseBuffer;
+
+        const filter = ctxA.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(1400 + power * 900, now);
+        filter.Q.value = 2.2;
+
+        const nGain = ctxA.createGain();
+        nGain.gain.setValueAtTime(0.08 * Math.max(0.3, power), now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(ctxA.destination);
+        noise.start(now);
+      }
+
+      function playKoreanPercussionHit(isBullseye) {
+        const ctxA = ensureAudio();
+        if (!ctxA) return;
+        const now = ctxA.currentTime;
+
+        const drumOsc = ctxA.createOscillator();
+        const drumGain = ctxA.createGain();
+        drumOsc.type = "sine";
+        drumOsc.frequency.setValueAtTime(108, now);
+        drumOsc.frequency.exponentialRampToValueAtTime(42, now + 0.45);
+        drumGain.gain.setValueAtTime(0.28, now);
+        drumGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+        drumOsc.connect(drumGain);
+        drumGain.connect(ctxA.destination);
+        drumOsc.start(now);
+        drumOsc.stop(now + 0.5);
+
+        const ratios = isBullseye ? [1, 1.498, 2.01, 2.74] : [1, 1.5, 2.02];
+        ratios.forEach((r, idx) => {
+          const gongOsc = ctxA.createOscillator();
+          const gongGain = ctxA.createGain();
+          gongOsc.type = idx % 2 === 0 ? "triangle" : "sine";
+          gongOsc.frequency.setValueAtTime(220 * r, now);
+          gongOsc.frequency.exponentialRampToValueAtTime(215 * r, now + 1.25);
+
+          const peak = (isBullseye ? 0.085 : 0.05) / (idx + 1);
+          gongGain.gain.setValueAtTime(0.001, now);
+          gongGain.gain.linearRampToValueAtTime(peak, now + 0.025);
+          gongGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.3);
+
+          gongOsc.connect(gongGain);
+          gongGain.connect(ctxA.destination);
+          gongOsc.start(now);
+          gongOsc.stop(now + 1.35);
+        });
+      }
+
+      function playGroundThud() {
+        const ctxA = ensureAudio();
+        if (!ctxA) return;
+        const now = ctxA.currentTime;
+        const osc = ctxA.createOscillator();
+        const gain = ctxA.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.11);
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.connect(gain);
+        gain.connect(ctxA.destination);
+        osc.start(now);
+        osc.stop(now + 0.13);
+      }
+
+      function randomizeWind() {
+        const baseScale = state.terrain === "valley" ? 1.55 : state.terrain === "pond" ? 1.15 : 0.95;
+        state.windX = Number(((Math.random() * 2 - 1) * 2.8 * baseScale).toFixed(1));
+        state.windZ = Number(((Math.random() * 2 - 1) * 1.6 * baseScale).toFixed(1));
+        updateHud();
+      }
+
+      function computeTremorDeg(fullDrawSec, drawRatio) {
+        if (!state.isHolding || fullDrawSec <= 0) return 0;
+        const baseAmp = 2.6 + Math.min(6.4, fullDrawSec * 3.2);
+        const amp = baseAmp * (0.65 + 0.35 * drawRatio);
+        return Math.sin(fullDrawSec * 31) * amp + Math.cos(fullDrawSec * 47) * (amp * 0.5);
+      }
+
+      function updateHud() {
+        const totalScore = state.shotsThisRound.reduce((acc, s) => acc + s.score, 0);
+        scoreVal.textContent = String(totalScore);
+        roundVal.textContent = `${Math.min(state.shotsThisRound.length + 1, 5)}/5`;
+
+        const speed = Math.hypot(state.windX, state.windZ).toFixed(1);
+        let dir = "";
+        if (Math.abs(state.windX) > 0.2) dir += state.windX > 0 ? "우" : "좌";
+        if (Math.abs(state.windZ) > 0.2) dir += state.windZ > 0 ? "순" : "역";
+        if (!dir) dir = "무풍";
+        windVal.textContent = `${dir} ${speed}m/s`;
+
+        poundageVal.textContent = `${state.poundage}lb`;
+        drawPct.textContent = `${Math.round(state.currentDrawRatio * 100)}%`;
+
+        const baseDeg = Number(angleSlider.value);
+        const effDeg = Math.max(0.5, Math.min(45, baseDeg + state.tremorOffsetDeg));
+        angleDeg.textContent = `${effDeg.toFixed(1)}°`;
+
+        const absTremor = Math.abs(state.tremorOffsetDeg);
+        if (absTremor >= 3.2) {
+          tremorState.textContent = "심한 떨림!";
+          tremorState.className = "tremor-warn";
+        } else if (absTremor > 0.05) {
+          tremorState.textContent = "만작 떨림";
+          tremorState.className = "tremor-warn";
+        } else {
+          tremorState.textContent = "안정";
+          tremorState.className = "";
+        }
+      }
+
+      // 90도 회전 투영: z=0은 아래쪽 사대(y≈380), z=145m는 위쪽 과녁(y≈122)
+      function project3D(wx, wy, wz) {
+        const dRatio = Math.max(0, Math.min(1.25, wz / RANGE_METERS));
+        const depthScale = 1.08 - dRatio * 0.34;
+        const baseY = 382 - dRatio * 260;
+
+        const yawOffset = state.aimYaw * 130;
+        const pitchOffset = (state.aimPitch - 0.045) * 140;
+
+        const sx = VIEW_W * 0.5 + (wx - state.aimYaw * wz * 0.55) * 17.5 * depthScale - yawOffset * 0.25;
+        const sy = baseY - (wy - 1.65) * 9.5 * depthScale - pitchOffset * (0.35 + dRatio * 0.55);
+        return { x: sx, y: sy, scale: depthScale, z: wz };
+      }
+
+      function calcLaunchVelocity(drawPower) {
+        const bow = BOW_SPECS[state.bowType];
+        const poundSpeed = 40 + ((state.poundage - 30) / 70) * 34;
+        const chiFactor = 1.09 - (state.arrowChi - 4) * 0.028;
+        const minFactor = 0.45;
+        const powerFactor = minFactor + (1 - minFactor) * Math.pow(drawPower, 1.15);
+        return poundSpeed * bow.speedFactor * chiFactor * powerFactor;
+      }
+
+      function startDrawing() {
+        if (summaryModal.classList.contains("open")) return;
+        if (state.shotsThisRound.length >= 5 || state.isHolding) return;
+        ensureAudio();
+        state.isHolding = true;
+        state.holdDuration = 0;
+        state.fullDrawDuration = 0;
+        const targetMax = Number(drawSlider.value) / 100;
+        state.currentDrawRatio = Math.min(targetMax, 0.35);
+        state.tremorOffsetDeg = state.currentDrawRatio >= targetMax - 1e-6
+          ? computeTremorDeg(0.016, state.currentDrawRatio)
+          : 0;
+        holdShootBtn.classList.add("drawing");
+        holdShootBtn.textContent = "당기는 중… 놓으면 발시";
+        msgText.textContent = "건물 궁수가 위쪽 과녁을 향해 당기는 중입니다! 만작 즉시 조준이 떨립니다.";
+        updateHud();
+      }
+
+      function releaseAndFire() {
+        if (!state.isHolding) return;
+        state.isHolding = false;
+        state.activePointerId = null;
+        holdShootBtn.classList.remove("drawing");
+        holdShootBtn.textContent = "누르고 당기기 → 놓으면 발시 (Space)";
+
+        if (state.shotsThisRound.length >= 5) {
+          state.tremorOffsetDeg = 0;
+          updateHud();
+          return;
+        }
+
+        const power = Math.max(0.18, state.currentDrawRatio);
+        const tremorRad = (state.tremorOffsetDeg * Math.PI) / 180;
+        const yaw = state.aimYaw + tremorRad * 0.85;
+        const pitch = state.aimPitch + tremorRad;
+        const v0 = calcLaunchVelocity(power);
+
+        const vx = v0 * Math.cos(pitch) * Math.sin(yaw);
+        const vy = v0 * Math.sin(pitch);
+        const vz = v0 * Math.cos(pitch) * Math.cos(yaw);
+
+        const shooterOffsets = [-3.6, 0, 3.6];
+        const startX = shooterOffsets[state.selectedTargetIdx % shooterOffsets.length] * 0.45;
+
+        state.arrows.push({
+          x: startX,
+          y: 1.55,
+          z: 0.5,
+          vx,
+          vy,
+          vz,
+          flying: true,
+          stuck: false,
+          hitTargetName: null,
+          trail: [],
+          age: 0
+        });
+
+        state.holdDuration = 0;
+        state.fullDrawDuration = 0;
+        state.tremorOffsetDeg = 0;
+        state.currentDrawRatio = Number(drawSlider.value) / 100;
+
+        playBowRelease(power);
+        updateHud();
+      }
+
+      function recordShotResult(label, score, targetName) {
+        if (state.shotsThisRound.length >= 5) return;
+        state.shotsThisRound.push({ label, score, targetName });
+        updateHud();
+
+        if (state.shotsThisRound.length < 5) {
+          randomizeWind();
+        } else {
+          setTimeout(() => {
+            openRoundSummary();
+          }, 550);
+        }
+      }
+
+      function openRoundSummary() {
+        const bow = BOW_SPECS[state.bowType];
+        const tNames = { grass: "잔디 활터", pond: "연못 활터", valley: "깊은 계곡" };
+        summarySubtitle.textContent = `사대 145M · ${tNames[state.terrain]} · ${state.poundage}lb ${bow.name} · ${state.arrowChi}치`;
+
+        summaryShots.innerHTML = state.shotsThisRound
+          .map((s, idx) => `
+            <div class="shot-pill">
+              <span>${idx + 1}발</span>
+              <strong>${s.label}</strong>
+              <span style="color:#9aa5b4;font-size:10.5px;">+${s.score}점</span>
+            </div>
+          `)
+          .join("");
+
+        const total = state.shotsThisRound.reduce((a, b) => a + b.score, 0);
+        summaryTotal.textContent = `${total}점`;
+        summaryModal.classList.add("open");
+      }
+
+      function resetRound() {
+        state.isHolding = false;
+        state.activePointerId = null;
+        state.holdDuration = 0;
+        state.fullDrawDuration = 0;
+        state.tremorOffsetDeg = 0;
+        state.currentDrawRatio = Number(drawSlider.value) / 100;
+        state.shotsThisRound = [];
+        state.arrows = [];
+        TARGETS.forEach(t => {
+          t.hitCount = 0;
+          t.flagTimer = 0;
+        });
+        holdShootBtn.classList.remove("drawing");
+        holdShootBtn.textContent = "누르고 당기기 → 놓으면 발시 (Space)";
+        msgText.textContent = "화면이나 발시 버튼·Space를 누른 채 당기며 조준하고 놓으면 건물 궁수가 활을 쏩니다!";
+        randomizeWind();
+        updateHud();
+      }
+
+      function updatePhysics(dt) {
+        state.time += dt;
+
+        TARGETS.forEach(t => {
+          if (t.flagTimer > 0) t.flagTimer = Math.max(0, t.flagTimer - dt);
+        });
+
+        if (state.isHolding) {
+          const prevDraw = state.currentDrawRatio;
+          state.holdDuration += dt;
+          const targetMax = Number(drawSlider.value) / 100;
+          const drawRate = 0.88 - ((state.poundage - 30) / 70) * 0.24;
+          state.currentDrawRatio = Math.min(targetMax, 0.35 + state.holdDuration * drawRate);
+
+          if (Math.floor(prevDraw * 7) < Math.floor(state.currentDrawRatio * 7)) {
+            playDrawTick(state.currentDrawRatio);
+          }
+
+          if (state.currentDrawRatio >= targetMax - 1e-6) {
+            state.fullDrawDuration += dt;
+            state.tremorOffsetDeg = computeTremorDeg(state.fullDrawDuration, state.currentDrawRatio);
+          } else {
+            state.fullDrawDuration = 0;
+            state.tremorOffsetDeg = 0;
+          }
+          updateHud();
+        }
+
+        const g = 9.81;
+        const bow = BOW_SPECS[state.bowType];
+        const windSusceptibility = (1.18 - (state.arrowChi - 4) * 0.05) * bow.curveFactor;
+
+        for (const arrow of state.arrows) {
+          if (!arrow.flying) continue;
+          arrow.age += dt;
+
+          arrow.trail.push({ x: arrow.x, y: arrow.y, z: arrow.z });
+          if (arrow.trail.length > 18) arrow.trail.shift();
+
+          const prevZ = arrow.z;
+          const prevX = arrow.x;
+          const prevY = arrow.y;
+
+          const ax = (state.windX - arrow.vx * 0.03) * 0.42 * windSusceptibility;
+          const ay = -g - arrow.vy * 0.025;
+          const az = (state.windZ - arrow.vz * 0.03) * 0.28 * windSusceptibility;
+
+          arrow.vx += ax * dt;
+          arrow.vy += ay * dt;
+          arrow.vz += az * dt;
+
+          arrow.x += arrow.vx * dt;
+          arrow.y += arrow.vy * dt;
+          arrow.z += arrow.vz * dt;
+
+          if (prevZ < RANGE_METERS && arrow.z >= RANGE_METERS) {
+            const tRatio = (RANGE_METERS - prevZ) / Math.max(0.0001, arrow.z - prevZ);
+            const hitX = prevX + (arrow.x - prevX) * tRatio;
+            const hitY = prevY + (arrow.y - prevY) * tRatio;
+
+            let hitTarget = null;
+            for (const tgt of TARGETS) {
+              const halfW = tgt.w * 0.5;
+              const halfH = tgt.h * 0.5;
+              if (
+                hitX >= tgt.x - halfW &&
+                hitX <= tgt.x + halfW &&
+                hitY >= tgt.y - halfH &&
+                hitY <= tgt.y + halfH
+              ) {
+                hitTarget = tgt;
+                break;
+              }
+            }
+
+            if (hitTarget) {
+              arrow.x = hitX;
+              arrow.y = hitY;
+              arrow.z = RANGE_METERS - 0.05;
+              arrow.flying = false;
+              arrow.stuck = true;
+              arrow.hitTargetName = hitTarget.name;
+              hitTarget.hitCount += 1;
+              hitTarget.flagTimer = 2.6;
+
+              const distFromCenter = Math.hypot(hitX - hitTarget.x, hitY - hitTarget.y);
+              const isDong = hitTarget.id === "dong";
+              let score = isDong ? 15 : 10;
+              let label = `${hitTarget.name} 관중`;
+
+              if (distFromCenter <= hitTarget.rInner) {
+                score = isDong ? 30 : 20;
+                label = `${hitTarget.name} 홍심!`;
+                playKoreanPercussionHit(true);
+              } else if (distFromCenter <= hitTarget.rOuter) {
+                score = isDong ? 22 : 14;
+                label = `${hitTarget.name} 원중!`;
+                playKoreanPercussionHit(true);
+              } else {
+                playKoreanPercussionHit(false);
+              }
+
+              msgText.textContent = `🎯 ${label} (+${score}점)`;
+              recordShotResult(label, score, hitTarget.name);
+              continue;
+            }
+          }
+
+          const groundY = state.terrain === "valley" ? -6.5 : 0;
+          if (arrow.y <= groundY) {
+            arrow.y = groundY;
+            arrow.flying = false;
+            arrow.stuck = true;
+            playGroundThud();
+            const landedM = Math.max(0, Math.round(arrow.z));
+            msgText.textContent = `${landedM}m 지점 낙하 (0점) — 당기면서 조준 각도를 조절해 보세요.`;
+            recordShotResult("빗나감", 0, null);
+          } else if (arrow.z > RANGE_METERS + 25 || arrow.age > 7) {
+            arrow.flying = false;
+            playGroundThud();
+            msgText.textContent = `사거리 초과 (0점) — 각도나 당김 세기를 줄여보세요.`;
+            recordShotResult("사거리 초과", 0, null);
+          }
+        }
+      }
+
+      function updateBuildingArchersBow(effYaw, effPitch) {
+        const bow = BOW_SPECS[state.bowType];
+        const drawVisual = state.isHolding ? state.currentDrawRatio : 0.16;
+        const pullDown = drawVisual * 14;
+        const flexTips = drawVisual * 7;
+        const aimAngleDeg = ((-effYaw * 0.65 - (effPitch - 0.035) * 0.25) * 180) / Math.PI;
+
+        const configs = [
+          { group: leftBowAssembly, arc: leftBowArc, str: leftBowString, shaft: leftArrowShaft, head: leftArrowHead, span: 28, baseY: 6, nockBaseY: 18, tipY: -28, headY: -34, scale: 0.92 * bow.lengthScale },
+          { group: mainBowAssembly, arc: mainBowArc, str: mainBowString, shaft: mainArrowShaft, head: mainArrowHead, span: 34, baseY: 7, nockBaseY: 21, tipY: -34, headY: -42, scale: 1.05 * bow.lengthScale },
+          { group: rightBowAssembly, arc: rightBowArc, str: rightBowString, shaft: rightArrowShaft, head: rightArrowHead, span: 28, baseY: 6, nockBaseY: 18, tipY: -28, headY: -34, scale: 0.92 * bow.lengthScale }
+        ];
+
+        configs.forEach(c => {
+          c.group.setAttribute("transform", `translate(0, -42) rotate(${aimAngleDeg.toFixed(2)}) scale(${c.scale.toFixed(3)})`);
+          const endY = c.baseY + flexTips;
+          const nockY = c.nockBaseY + pullDown;
+          const chiShift = (state.arrowChi - 7) * 2.5;
+          const curTipY = c.tipY - chiShift;
+          const curHeadY = c.headY - chiShift;
+
+          c.arc.setAttribute("d", `M ${-c.span},${endY.toFixed(1)} C ${(-c.span * 0.5).toFixed(1)},${(c.baseY - 17).toFixed(1)} ${(c.span * 0.5).toFixed(1)},${(c.baseY - 17).toFixed(1)} ${c.span},${endY.toFixed(1)}`);
+          c.str.setAttribute("points", `${-c.span},${endY.toFixed(1)} 0,${nockY.toFixed(1)} ${c.span},${endY.toFixed(1)}`);
+          c.shaft.setAttribute("y1", nockY.toFixed(1));
+          c.shaft.setAttribute("y2", curTipY.toFixed(1));
+          c.head.setAttribute("points", `0,${curHeadY.toFixed(1)} -4.5,${(curTipY + 1).toFixed(1)} 4.5,${(curTipY + 1).toFixed(1)}`);
+        });
+      }
+
+      function renderSvgScene() {
+        const pitchShiftPx = -(state.aimPitch - 0.035) * VIEW_H * 0.45;
+        buildGoldContourMountains(pitchShiftPx);
+
+        if (state.terrain === "pond") {
+          pondLayer.setAttribute("opacity", "1");
+          valleyLayer.setAttribute("opacity", "0");
+          const p1 = project3D(-14, 0, 52);
+          const p2 = project3D(14, 0, 52);
+          const p3 = project3D(18, 0, 106);
+          const p4 = project3D(-18, 0, 106);
+          pondPoly.setAttribute("points", `${p1.x.toFixed(1)},${p1.y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)} ${p3.x.toFixed(1)},${p3.y.toFixed(1)} ${p4.x.toFixed(1)},${p4.y.toFixed(1)}`);
+
+          pondRipples.innerHTML = "";
+          for (let i = 1; i <= 4; i++) {
+            const zPos = 55 + i * 11;
+            const lPt = project3D(-11, 0.02, zPos);
+            const rPt = project3D(11, 0.02, zPos);
+            const shift = Math.sin(state.time * 2.1 + i) * 8;
+            pondRipples.appendChild(svgEl("line", {
+              x1: (lPt.x + shift).toFixed(1),
+              y1: lPt.y.toFixed(1),
+              x2: (rPt.x + shift).toFixed(1),
+              y2: rPt.y.toFixed(1)
+            }));
+          }
+        } else if (state.terrain === "valley") {
+          pondLayer.setAttribute("opacity", "0");
+          valleyLayer.setAttribute("opacity", "1");
+        } else {
+          pondLayer.setAttribute("opacity", "0");
+          valleyLayer.setAttribute("opacity", "0");
+        }
+
+        distanceLines.innerHTML = "";
+        [50, 100, RANGE_METERS].forEach(dist => {
+          const left = project3D(-22, 0, dist);
+          const right = project3D(22, 0, dist);
+          distanceLines.appendChild(svgEl("line", {
+            x1: left.x.toFixed(1),
+            y1: left.y.toFixed(1),
+            x2: right.x.toFixed(1),
+            y2: right.y.toFixed(1),
+            stroke: dist === RANGE_METERS ? "#f2d680" : "#d9b259",
+            "stroke-width": dist === RANGE_METERS ? "1.6" : "1",
+            opacity: dist === RANGE_METERS ? "0.45" : "0.15"
+          }));
+        });
+
+        targetsLayer.innerHTML = "";
+        TARGETS.forEach((tgt, idx) => {
+          const isSelected = idx === state.selectedTargetIdx;
+          const tl = project3D(tgt.x - tgt.w * 0.5, tgt.y + tgt.h * 0.5, tgt.z);
+          const tr = project3D(tgt.x + tgt.w * 0.5, tgt.y + tgt.h * 0.5, tgt.z);
+          const br = project3D(tgt.x + tgt.w * 0.5, tgt.y - tgt.h * 0.5, tgt.z);
+          const bl = project3D(tgt.x - tgt.w * 0.5, tgt.y - tgt.h * 0.5, tgt.z);
+          const center = project3D(tgt.x, tgt.y, tgt.z);
+          const standBase = project3D(tgt.x, 0, tgt.z + 4);
+
+          const pw = Math.max(18, tr.x - tl.x);
+          const ph = Math.max(14, bl.y - tl.y);
+          const g = svgEl("g");
+
+          g.appendChild(svgEl("line", {
+            x1: (tl.x + pw * 0.2).toFixed(1),
+            y1: bl.y.toFixed(1),
+            x2: (tl.x + pw * 0.2).toFixed(1),
+            y2: standBase.y.toFixed(1),
+            stroke: "#d9b259",
+            "stroke-width": Math.max(1.5, pw * 0.035).toFixed(1)
+          }));
+          g.appendChild(svgEl("line", {
+            x1: (tr.x - pw * 0.2).toFixed(1),
+            y1: br.y.toFixed(1),
+            x2: (tr.x - pw * 0.2).toFixed(1),
+            y2: standBase.y.toFixed(1),
+            stroke: "#d9b259",
+            "stroke-width": Math.max(1.5, pw * 0.035).toFixed(1)
+          }));
+
+          g.appendChild(svgEl("rect", {
+            x: tl.x.toFixed(1),
+            y: tl.y.toFixed(1),
+            width: pw.toFixed(1),
+            height: ph.toFixed(1),
+            fill: "#141619",
+            stroke: isSelected ? "#f6dc8b" : "#d9b259",
+            "stroke-width": isSelected ? "2.4" : "1.5"
+          }));
+
+          const rxOuter = Math.max(5, pw * (tgt.rOuter / tgt.w));
+          const ryOuter = Math.max(4, ph * (tgt.rOuter / tgt.h));
+          g.appendChild(svgEl("ellipse", {
+            cx: center.x.toFixed(1),
+            cy: center.y.toFixed(1),
+            rx: rxOuter.toFixed(1),
+            ry: ryOuter.toFixed(1),
+            fill: "none",
+            stroke: "#e3b857",
+            "stroke-width": Math.max(1.1, rxOuter * 0.14).toFixed(1)
+          }));
+
+          const rxInner = Math.max(2.5, pw * (tgt.rInner / tgt.w));
+          const ryInner = Math.max(2, ph * (tgt.rInner / tgt.h));
+          g.appendChild(svgEl("ellipse", {
+            cx: center.x.toFixed(1),
+            cy: center.y.toFixed(1),
+            rx: rxInner.toFixed(1),
+            ry: ryInner.toFixed(1),
+            fill: "#c93b2b",
+            stroke: "#f2d680",
+            "stroke-width": "0.9"
+          }));
+
+          const labelEl = svgEl("text", {
+            x: center.x.toFixed(1),
+            y: (tl.y - 6).toFixed(1),
+            "text-anchor": "middle",
+            fill: isSelected ? "#f6dc8b" : "#e3b857",
+            "font-size": Math.max(11, Math.min(14, pw * 0.24)).toFixed(1),
+            "font-weight": "700"
+          });
+          labelEl.textContent = tgt.name;
+          g.appendChild(labelEl);
+
+          if (tgt.flagTimer > 0) {
+            const poleX = tr.x + pw * 0.12;
+            const poleTopY = tl.y - ph * 0.45;
+            const wave = Math.sin(state.time * 16) * 5;
+            g.appendChild(svgEl("line", {
+              x1: poleX.toFixed(1),
+              y1: br.y.toFixed(1),
+              x2: poleX.toFixed(1),
+              y2: poleTopY.toFixed(1),
+              stroke: "#f2d680",
+              "stroke-width": "1.8"
+            }));
+            g.appendChild(svgEl("polygon", {
+              points: `${poleX.toFixed(1)},${poleTopY.toFixed(1)} ${(poleX + Math.max(10, pw * 0.25)).toFixed(1)},${(poleTopY + 5 + wave * 0.4).toFixed(1)} ${poleX.toFixed(1)},${(poleTopY + 12).toFixed(1)}`,
+              fill: "#c93b2b",
+              stroke: "#f2d680",
+              "stroke-width": "0.8"
+            }));
+          }
+
+          targetsLayer.appendChild(g);
+        });
+
+        arrowsLayer.innerHTML = "";
+        state.arrows.forEach(arrow => {
+          if (arrow.trail.length > 1) {
+            const pts = arrow.trail.map((pt, i) => {
+              const p = project3D(pt.x, pt.y, pt.z);
+              return `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+            }).join(" ");
+            arrowsLayer.appendChild(svgEl("path", {
+              d: pts,
+              fill: "none",
+              stroke: "#f2d680",
+              "stroke-width": "1.6",
+              opacity: "0.45"
+            }));
+          }
+
+          const tip = project3D(arrow.x, arrow.y, arrow.z);
+          const speed = Math.hypot(arrow.vx, arrow.vy, arrow.vz) || 1;
+          const tailLen = arrow.stuck ? 1.1 : 2.2;
+          const tail = project3D(
+            arrow.x - (arrow.vx / speed) * tailLen,
+            arrow.y - (arrow.vy / speed) * tailLen,
+            arrow.z - (arrow.vz / speed) * tailLen
+          );
+
+          arrowsLayer.appendChild(svgEl("line", {
+            x1: tail.x.toFixed(1),
+            y1: tail.y.toFixed(1),
+            x2: tip.x.toFixed(1),
+            y2: tip.y.toFixed(1),
+            stroke: "#f2d680",
+            "stroke-width": Math.max(1.6, Math.min(3.5, tip.scale * 4.2)).toFixed(1)
+          }));
+          arrowsLayer.appendChild(svgEl("line", {
+            x1: tail.x.toFixed(1),
+            y1: tail.y.toFixed(1),
+            x2: (tail.x - 3).toFixed(1),
+            y2: (tail.y + 4).toFixed(1),
+            stroke: "#c93b2b",
+            "stroke-width": Math.max(1.5, Math.min(3, tip.scale * 3.4)).toFixed(1)
+          }));
+        });
+
+        const tremorRad = (state.tremorOffsetDeg * Math.PI) / 180;
+        const effYaw = state.aimYaw + tremorRad * 0.85;
+        const effPitch = state.aimPitch + tremorRad;
+
+        const reticleX = VIEW_W * 0.5 - effYaw * VIEW_H * 0.72;
+        const reticleY = 126 - (effPitch - 0.035) * VIEW_H * 0.65;
+        aimReticle.setAttribute("transform", `translate(${reticleX.toFixed(1)}, ${reticleY.toFixed(1)})`);
+        reticleRing.setAttribute("r", state.isHolding ? "13" : "10");
+        reticleRing.setAttribute("stroke", state.isHolding ? "#f6dc8b" : "#e3b857");
+
+        if (state.isHolding) {
+          const power = Math.max(0.18, state.currentDrawRatio);
+          const v0 = calcLaunchVelocity(power);
+          const vx = v0 * Math.cos(effPitch) * Math.sin(effYaw);
+          const vy = v0 * Math.sin(effPitch);
+          const vz = v0 * Math.cos(effPitch) * Math.cos(effYaw);
+          const g = 9.81;
+          let d = "";
+          for (let step = 1; step <= 14; step++) {
+            const t = step * 0.22;
+            const px = vx * t + state.windX * 0.2 * t * t;
+            const py = 1.55 + vy * t - 0.5 * g * t * t;
+            const pz = 0.5 + vz * t;
+            if (pz <= 1) break;
+            const pt = project3D(px, py, pz);
+            d += `${step === 1 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)} `;
+          }
+          trajectoryLine.setAttribute("d", d.trim());
+        } else {
+          trajectoryLine.setAttribute("d", "");
+        }
+
+        updateBuildingArchersBow(effYaw, effPitch);
+      }
+
+      let lastTs = performance.now();
+      function gameLoop(now) {
+        const dt = Math.min(0.05, (now - lastTs) / 1000);
+        lastTs = now;
+
+        updatePhysics(dt);
+        renderSvgScene();
+
+        requestAnimationFrame(gameLoop);
+      }
+
+      function clientToSvgCoords(clientX, clientY) {
+        const rect = gameSvg.getBoundingClientRect();
+        const x = ((clientX - rect.left) / Math.max(1, rect.width)) * VIEW_W;
+        const y = ((clientY - rect.top) / Math.max(1, rect.height)) * VIEW_H;
+        return { x, y };
+      }
+
+      function updateAimFromSvgCoords(svgX, svgY) {
+        const nx = (svgX / VIEW_W - 0.5) * 2;
+        const ny = (svgY / VIEW_H - 0.5) * 2;
+        state.aimYaw = Math.max(-0.26, Math.min(0.26, nx * 0.24));
+        const pitchDeg = Math.max(1, Math.min(16, 6.5 - ny * 5.2));
+        angleSlider.value = String(pitchDeg.toFixed(1));
+        state.aimPitch = (pitchDeg * Math.PI) / 180;
+        updateHud();
+      }
+
+      svgHomeBtn.addEventListener("pointerdown", e => {
+        e.stopPropagation();
+      });
+      svgHomeBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        window.location.href = "./index.html";
+      });
+      svgHomeBtn.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          window.location.href = "./index.html";
+        }
+      });
+
+      gameSvg.addEventListener("pointerdown", e => {
+        if (summaryModal.classList.contains("open")) return;
+        e.preventDefault();
+        state.activePointerId = e.pointerId;
+        const pt = clientToSvgCoords(e.clientX, e.clientY);
+        updateAimFromSvgCoords(pt.x, pt.y);
+        startDrawing();
+        gameSvg.setPointerCapture(e.pointerId);
+      });
+
+      gameSvg.addEventListener("pointermove", e => {
+        if (!state.isHolding && state.activePointerId !== null) return;
+        if (state.isHolding || e.pointerType === "mouse") {
+          const pt = clientToSvgCoords(e.clientX, e.clientY);
+          updateAimFromSvgCoords(pt.x, pt.y);
+        }
+      });
+
+      function handleSvgPointerEnd(e) {
+        if (gameSvg.hasPointerCapture(e.pointerId)) {
+          gameSvg.releasePointerCapture(e.pointerId);
+        }
+        if (state.activePointerId === e.pointerId && state.isHolding) {
+          releaseAndFire();
+        }
+      }
+
+      gameSvg.addEventListener("pointerup", handleSvgPointerEnd);
+      gameSvg.addEventListener("pointercancel", handleSvgPointerEnd);
+
+      holdShootBtn.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        startDrawing();
+      });
+
+      window.addEventListener("pointerup", () => {
+        if (state.isHolding) releaseAndFire();
+      });
+
+      window.addEventListener("keydown", e => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          if (!e.repeat) startDrawing();
+        }
+      });
+
+      window.addEventListener("keyup", e => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          releaseAndFire();
+        }
+      });
+
+      terrainSelect.addEventListener("change", () => {
+        state.terrain = terrainSelect.value;
+        randomizeWind();
+      });
+
+      targetSelect.addEventListener("change", () => {
+        state.selectedTargetIdx = Number(targetSelect.value);
+        const tgt = TARGETS[state.selectedTargetIdx];
+        state.aimYaw = Math.atan2(tgt.x, tgt.z) * 0.92;
+        const deg = 6.5;
+        angleSlider.value = String(deg);
+        state.aimPitch = (deg * Math.PI) / 180;
+        updateHud();
+      });
+
+      bowSelect.addEventListener("change", () => {
+        state.bowType = bowSelect.value;
+        updateHud();
+      });
+
+      poundageSlider.addEventListener("input", () => {
+        state.poundage = Number(poundageSlider.value);
+        updateHud();
+      });
+
+      arrowChiSelect.addEventListener("change", () => {
+        state.arrowChi = Number(arrowChiSelect.value);
+        updateHud();
+      });
+
+      drawSlider.addEventListener("input", () => {
+        if (!state.isHolding) {
+          state.currentDrawRatio = Number(drawSlider.value) / 100;
+        }
+        updateHud();
+      });
+
+      angleSlider.addEventListener("input", () => {
+        state.aimPitch = (Number(angleSlider.value) * Math.PI) / 180;
+        updateHud();
+      });
+
+      soundToggleBtn.addEventListener("click", () => {
+        state.soundEnabled = !state.soundEnabled;
+        soundToggleBtn.textContent = state.soundEnabled ? "🔊 소리" : "🔇 음소거";
+        if (state.soundEnabled) ensureAudio();
+      });
+
+      resetBtn.addEventListener("click", resetRound);
+
+      document.getElementById("nextRoundBtn").addEventListener("click", () => {
+        summaryModal.classList.remove("open");
+        resetRound();
+      });
+
+      document.getElementById("closeModalBtn").addEventListener("click", () => {
+        summaryModal.classList.remove("open");
+      });
+
+      buildStarField();
+      state.aimPitch = (Number(angleSlider.value) * Math.PI) / 180;
+      resetRound();
+      requestAnimationFrame(gameLoop);
+    })();
+  </script>
+</body>
+</html>
+```[cite: 5, 7, 9]
