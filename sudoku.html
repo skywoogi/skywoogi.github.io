@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>스도쿠 게임 (Sudoku)</title>
+    <title>스도쿠 게임 (SVG Sudoku)</title>
     <style>
         /* 기본 초기화 및 폰트 설정 */
         * {
@@ -17,7 +17,7 @@
             font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "맑은 고딕", "Segoe UI", Roboto, sans-serif;
             background-color: #f1f5f9;
             color: #1e293b;
-            min-height: 100vh;
+            min-height: 100dvh;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -34,10 +34,10 @@
             border-radius: 24px;
             box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
             border: 1px solid #e2e8f0;
-            padding: 20px;
+            padding: 18px;
             display: flex;
             flex-direction: column;
-            gap: 14px;
+            gap: 12px;
         }
 
         /* 상단 헤더 */
@@ -45,6 +45,7 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 8px;
         }
 
         .title-group {
@@ -68,10 +69,39 @@
         }
 
         .game-title {
-            font-size: 22px;
+            font-size: 21px;
             font-weight: 800;
             color: #0f172a;
             letter-spacing: -0.5px;
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-home {
+            text-decoration: none;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 12px;
+            padding: 8px 11px;
+            font-size: 12.5px;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            transition: transform 0.1s ease, background-color 0.15s ease;
+        }
+
+        .btn-home:hover {
+            background-color: #e2e8f0;
+        }
+
+        .btn-home:active {
+            transform: scale(0.95);
         }
 
         .btn-new {
@@ -79,13 +109,13 @@
             color: #ffffff;
             border: none;
             border-radius: 12px;
-            padding: 8px 14px;
-            font-size: 13px;
+            padding: 8px 12px;
+            font-size: 12.5px;
             font-weight: 700;
             cursor: pointer;
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            gap: 6px;
+            gap: 5px;
             transition: transform 0.1s ease, background-color 0.15s ease;
         }
 
@@ -111,16 +141,16 @@
 
         .diff-group {
             display: flex;
-            gap: 4px;
+            gap: 3px;
         }
 
         .diff-btn {
             border: none;
             background: transparent;
             color: #64748b;
-            font-size: 12px;
+            font-size: 11.5px;
             font-weight: 700;
-            padding: 6px 10px;
+            padding: 6px 8px;
             border-radius: 10px;
             cursor: pointer;
             transition: all 0.15s ease;
@@ -139,9 +169,9 @@
         .metrics-group {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 8px;
             padding-right: 4px;
-            font-size: 13px;
+            font-size: 12.5px;
             font-weight: 700;
         }
 
@@ -149,7 +179,7 @@
             color: #475569;
             display: flex;
             align-items: center;
-            gap: 4px;
+            gap: 3px;
         }
 
         .heart-icon {
@@ -168,103 +198,79 @@
             gap: 4px;
         }
 
-        /* 스도쿠 보드 컨테이너 */
+        /* SVG 스도쿠 보드 컨테이너 */
         .board-wrapper {
             position: relative;
             width: 100%;
             aspect-ratio: 1 / 1;
-        }
-
-        .sudoku-grid {
-            width: 100%;
-            height: 100%;
-            display: grid;
-            grid-template-columns: repeat(9, 1fr);
-            grid-template-rows: repeat(9, 1fr);
-            border: 3px solid #1e293b;
-            border-radius: 12px;
+            border-radius: 14px;
             overflow: hidden;
-            background-color: #cbd5e1;
-            gap: 1px;
+            box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
         }
 
-        .sudoku-cell {
-            background-color: #ffffff;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: clamp(18px, 5vw, 24px);
-            cursor: pointer;
-            position: relative;
-            transition: background-color 0.1s ease;
-        }
-
-        /* 3x3 서브그리드 굵은 구분선 */
-        .sudoku-cell:nth-child(3n) {
-            border-right: 2px solid #1e293b;
-        }
-        .sudoku-cell:nth-child(9n) {
-            border-right: none;
-        }
-        .sudoku-cell:nth-child(n+19):nth-child(-n+27),
-        .sudoku-cell:nth-child(n+46):nth-child(-n+54) {
-            border-bottom: 2px solid #1e293b;
-        }
-
-        /* 셀 하이라이트 상태 */
-        .cell-related {
-            background-color: #f1f5f9;
-        }
-        .cell-same-num {
-            background-color: #dbeafe;
-        }
-        .cell-selected {
-            background-color: #bfdbfe !important;
-            box-shadow: inset 0 0 0 2px #2563eb;
-        }
-        .cell-error {
-            background-color: #fee2e2 !important;
-            color: #dc2626 !important;
-            animation: shake 0.3s ease-in-out;
-        }
-
-        /* 셀 내부 텍스트 스타일 */
-        .text-fixed {
-            color: #0f172a;
-            font-weight: 800;
-        }
-        .text-user {
-            color: #2563eb;
-            font-weight: 700;
-        }
-        .text-hint {
-            color: #059669;
-            font-weight: 800;
-        }
-
-        /* 메모(후보 숫자) 3x3 그리드 */
-        .notes-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            grid-template-rows: repeat(3, 1fr);
+        #sudoku-svg {
             width: 100%;
             height: 100%;
-            padding: 2px;
+            display: block;
+            background-color: #ffffff;
         }
 
-        .note-item {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: clamp(8px, 2vw, 11px);
-            line-height: 1;
-            color: #64748b;
+        .svg-cell-hit {
+            cursor: pointer;
+        }
+
+        .svg-num-fixed {
+            fill: #0f172a;
+            font-size: 46px;
+            font-weight: 800;
+            text-anchor: middle;
+            dominant-baseline: central;
+            pointer-events: none;
+        }
+
+        .svg-num-user {
+            fill: #2563eb;
+            font-size: 46px;
+            font-weight: 700;
+            text-anchor: middle;
+            dominant-baseline: central;
+            pointer-events: none;
+        }
+
+        .svg-num-hint {
+            fill: #059669;
+            font-size: 46px;
+            font-weight: 800;
+            text-anchor: middle;
+            dominant-baseline: central;
+            pointer-events: none;
+        }
+
+        .svg-num-error {
+            fill: #dc2626;
+            font-size: 46px;
+            font-weight: 800;
+            text-anchor: middle;
+            dominant-baseline: central;
+            pointer-events: none;
+        }
+
+        .svg-note-text {
+            fill: #64748b;
+            font-size: 19px;
             font-weight: 600;
+            text-anchor: middle;
+            dominant-baseline: central;
+            pointer-events: none;
         }
 
-        .note-item.highlight-note {
-            color: #1d4ed8;
+        .svg-note-highlight {
+            fill: #1d4ed8;
+            font-size: 20px;
             font-weight: 900;
+            text-anchor: middle;
+            dominant-baseline: central;
+            pointer-events: none;
         }
 
         /* 일시정지 오버레이 */
@@ -273,7 +279,7 @@
             inset: 0;
             background-color: rgba(255, 255, 255, 0.96);
             border: 3px solid #1e293b;
-            border-radius: 12px;
+            border-radius: 14px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -465,7 +471,7 @@
 
         /* 안내 토스트 메시지 */
         .toast-bar {
-            min-height: 20px;
+            min-height: 18px;
             text-align: center;
             font-size: 12px;
             font-weight: 700;
@@ -611,34 +617,29 @@
             display: none !important;
         }
 
-        @keyframes shake {
-            0%, 100% { transform: translateX(0); }
-            25% { transform: translateX(-4px); }
-            75% { transform: translateX(4px); }
-        }
-
         @keyframes popIn {
             0% { transform: scale(0.85); opacity: 0; }
             100% { transform: scale(1); opacity: 1; }
-        }
-
-        .pop-anim {
-            animation: popIn 0.18s ease-out;
         }
     </style>
 </head>
 <body>
 
     <div class="game-container">
-        <!-- 상단 타이틀 및 새 게임 버튼 -->
+        <!-- 상단 타이틀, 홈 버튼 및 새 게임 버튼 -->
         <header class="header-top">
             <div class="title-group">
                 <div class="logo-badge">9</div>
                 <h1 class="game-title">스도쿠</h1>
             </div>
-            <button id="btn-new-game" class="btn-new" type="button">
-                <span>↻</span> 새 게임
-            </button>
+            <div class="header-actions">
+                <a href="./index.html" class="btn-home" title="메인 화면으로 이동">
+                    <span>🏠</span> 홈
+                </a>
+                <button id="btn-new-game" class="btn-new" type="button">
+                    <span>↻</span> 새 게임
+                </button>
+            </div>
         </header>
 
         <!-- 난이도 선택 및 실수/타이머 표시 -->
@@ -660,9 +661,13 @@
             </div>
         </div>
 
-        <!-- 9x9 스도쿠 보드 -->
+        <!-- SVG 기반 9x9 스도쿠 보드 -->
         <div class="board-wrapper">
-            <div id="sudoku-board" class="sudoku-grid"></div>
+            <svg id="sudoku-svg" viewBox="0 0 900 900" role="grid" aria-label="스도쿠 보드">
+                <g id="svg-bg-layer"></g>
+                <g id="svg-content-layer"></g>
+                <g id="svg-grid-layer"></g>
+            </svg>
 
             <!-- 일시정지 화면 -->
             <div id="pause-overlay" class="pause-overlay hidden">
@@ -736,17 +741,19 @@
 
     <script>
         /**
-         * 순수 JavaScript 기반 스도쿠 게임 엔진
+         * SVG 렌더링 기반 스도쿠 게임 엔진
          */
         class SudokuGame {
             constructor() {
+                this.svgNS = 'http://www.w3.org/2000/svg';
+                this.cellSize = 100; // 900 / 9
+
                 this.difficulty = 'easy'; // 'easy' | 'medium' | 'hard'
                 this.diffLabels = {
                     easy: '초보 (쉬움)',
                     medium: '보통',
                     hard: '어려움'
                 };
-                // 난이도별 빈 칸 수
                 this.emptyCounts = {
                     easy: 34,
                     medium: 45,
@@ -758,6 +765,7 @@
                 this.board = [];
                 this.notes = [];
                 this.hintCells = [];
+                this.errorCell = null; // { row, col, num }
                 this.history = [];
 
                 this.selected = { row: -1, col: -1 };
@@ -771,8 +779,10 @@
                 this.isGameOver = false;
                 this.toastTimeout = null;
 
-                // DOM 요소 참조
-                this.boardEl = document.getElementById('sudoku-board');
+                // DOM & SVG 레이어 참조
+                this.bgLayer = document.getElementById('svg-bg-layer');
+                this.contentLayer = document.getElementById('svg-content-layer');
+                this.gridLayer = document.getElementById('svg-grid-layer');
                 this.numPadEl = document.getElementById('number-pad');
                 this.timerEl = document.getElementById('timer-display');
                 this.mistakeEl = document.getElementById('mistake-display');
@@ -781,25 +791,88 @@
                 this.notesBadge = document.getElementById('notes-badge');
                 this.toastEl = document.getElementById('toast-msg');
 
-                this.buildDOM();
+                this.cellBgRects = [];
+
+                this.buildSVGGridAndCells();
+                this.buildNumPad();
                 this.bindEvents();
                 this.startNewGame();
             }
 
-            // 81개 그리드 셀 및 1~9 숫자 패드 초기 생성
-            buildDOM() {
-                this.boardEl.innerHTML = '';
+            createSVGEl(tag, attrs = {}) {
+                const el = document.createElementNS(this.svgNS, tag);
+                for (const [k, v] of Object.entries(attrs)) {
+                    el.setAttribute(k, String(v));
+                }
+                return el;
+            }
+
+            // SVG 배경 셀, 클릭 영역 및 격자선(1칸/3x3/외곽선) 생성
+            buildSVGGridAndCells() {
+                this.bgLayer.innerHTML = '';
+                this.gridLayer.innerHTML = '';
+                this.cellBgRects = [];
+
                 for (let r = 0; r < 9; r++) {
+                    const rowRects = [];
                     for (let c = 0; c < 9; c++) {
-                        const cell = document.createElement('div');
-                        cell.className = 'sudoku-cell';
-                        cell.dataset.row = r;
-                        cell.dataset.col = c;
-                        cell.addEventListener('click', () => this.selectCell(r, c));
-                        this.boardEl.appendChild(cell);
+                        const x = c * this.cellSize;
+                        const y = r * this.cellSize;
+
+                        const bgRect = this.createSVGEl('rect', {
+                            x,
+                            y,
+                            width: this.cellSize,
+                            height: this.cellSize,
+                            fill: '#ffffff'
+                        });
+                        this.bgLayer.appendChild(bgRect);
+                        rowRects.push(bgRect);
+
+                        const hitRect = this.createSVGEl('rect', {
+                            x,
+                            y,
+                            width: this.cellSize,
+                            height: this.cellSize,
+                            fill: 'transparent',
+                            class: 'svg-cell-hit'
+                        });
+                        hitRect.addEventListener('click', () => this.selectCell(r, c));
+                        this.gridLayer.appendChild(hitRect);
                     }
+                    this.cellBgRects.push(rowRects);
                 }
 
+                // 1~8번 내부 선 (3의 배수는 굵은 선, 나머지는 얇은 선)
+                for (let i = 1; i < 9; i++) {
+                    const pos = i * this.cellSize;
+                    const isMajor = (i % 3 === 0);
+                    const strokeWidth = isMajor ? 5 : 1.5;
+                    const strokeColor = isMajor ? '#1e293b' : '#cbd5e1';
+
+                    this.gridLayer.appendChild(this.createSVGEl('line', {
+                        x1: pos, y1: 0, x2: pos, y2: 900,
+                        stroke: strokeColor, 'stroke-width': strokeWidth,
+                        'pointer-events': 'none'
+                    }));
+
+                    this.gridLayer.appendChild(this.createSVGEl('line', {
+                        x1: 0, y1: pos, x2: 900, y2: pos,
+                        stroke: strokeColor, 'stroke-width': strokeWidth,
+                        'pointer-events': 'none'
+                    }));
+                }
+
+                // 외부 테두리
+                this.gridLayer.appendChild(this.createSVGEl('rect', {
+                    x: 2.5, y: 2.5, width: 895, height: 895,
+                    fill: 'none', stroke: '#1e293b', 'stroke-width': 5,
+                    'pointer-events': 'none'
+                }));
+            }
+
+            // 1~9 숫자 패드 초기 생성
+            buildNumPad() {
                 this.numPadEl.innerHTML = '';
                 for (let num = 1; num <= 9; num++) {
                     const btn = document.createElement('button');
@@ -817,7 +890,6 @@
 
             // 버튼 및 키보드 이벤트 바인딩
             bindEvents() {
-                // 난이도 선택 버튼
                 document.querySelectorAll('.diff-btn').forEach(btn => {
                     btn.addEventListener('click', () => {
                         const diff = btn.dataset.diff;
@@ -829,7 +901,6 @@
                     });
                 });
 
-                // 상단 및 도구 버튼
                 document.getElementById('btn-new-game').addEventListener('click', () => this.startNewGame());
                 document.getElementById('btn-undo').addEventListener('click', () => this.undo());
                 document.getElementById('btn-erase').addEventListener('click', () => this.eraseCell());
@@ -838,7 +909,6 @@
                 document.getElementById('btn-pause').addEventListener('click', () => this.setPaused(true));
                 document.getElementById('btn-resume').addEventListener('click', () => this.setPaused(false));
 
-                // 결과 모달 버튼
                 document.getElementById('btn-modal-new').addEventListener('click', () => {
                     document.getElementById('result-modal').classList.add('hidden');
                     this.startNewGame();
@@ -848,7 +918,6 @@
                     this.retryCurrentPuzzle();
                 });
 
-                // 키보드 입력 지원
                 document.addEventListener('keydown', (e) => {
                     if (this.isPaused || this.isGameOver) return;
 
@@ -872,7 +941,6 @@
                 });
             }
 
-            // 새 게임 시작
             startNewGame() {
                 this.stopTimer();
                 this.isPaused = false;
@@ -881,12 +949,12 @@
                 this.hintsLeft = 3;
                 this.seconds = 0;
                 this.history = [];
+                this.errorCell = null;
                 this.selected = { row: -1, col: -1 };
 
                 document.getElementById('pause-overlay').classList.add('hidden');
                 document.getElementById('result-modal').classList.add('hidden');
 
-                // 완전한 스도쿠 보드 생성 및 난이도별 빈칸 뚫기
                 this.solution = this.generateFullBoard();
                 this.initialBoard = this.createPuzzle(this.solution, this.emptyCounts[this.difficulty]);
 
@@ -895,7 +963,6 @@
                 this.render();
                 this.startTimer();
 
-                // 초보 난이도일 경우 첫 번째 빈 칸을 자동 선택해 기능을 바로 체감할 수 있게 유도
                 if (this.difficulty === 'easy') {
                     outer: for (let r = 0; r < 9; r++) {
                         for (let c = 0; c < 9; c++) {
@@ -908,7 +975,6 @@
                 }
             }
 
-            // 현재 퍼즐 처음부터 다시 시도
             retryCurrentPuzzle() {
                 this.stopTimer();
                 this.isPaused = false;
@@ -917,6 +983,7 @@
                 this.hintsLeft = 3;
                 this.seconds = 0;
                 this.history = [];
+                this.errorCell = null;
                 this.selected = { row: -1, col: -1 };
 
                 this.resetBoardState();
@@ -933,7 +1000,6 @@
                 this.hintCells = Array.from({ length: 9 }, () => Array(9).fill(false));
             }
 
-            // 배열 무작위 섞기 (Fisher-Yates)
             shuffle(arr) {
                 const copy = [...arr];
                 for (let i = copy.length - 1; i > 0; i--) {
@@ -943,14 +1009,11 @@
                 return copy;
             }
 
-            // 특정 위치(row, col)에 숫자(num)를 놓을 수 있는지 검사
             isValidPlacement(grid, row, col, num) {
-                // 가로줄 & 세로줄 검사
                 for (let i = 0; i < 9; i++) {
                     if (grid[row][i] === num) return false;
                     if (grid[i][col] === num) return false;
                 }
-                // 3x3 서브그리드 검사
                 const boxStartRow = Math.floor(row / 3) * 3;
                 const boxStartCol = Math.floor(col / 3) * 3;
                 for (let r = 0; r < 3; r++) {
@@ -963,11 +1026,9 @@
                 return true;
             }
 
-            // 백트래킹으로 완성된 9x9 정답 보드 생성
             generateFullBoard() {
                 const grid = Array.from({ length: 9 }, () => Array(9).fill(0));
 
-                // 서로 독립적인 대각선 3x3 박스 3개를 먼저 랜덤하게 채워 생성 속도 극대화
                 for (let box = 0; box < 9; box += 3) {
                     const nums = this.shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]);
                     let idx = 0;
@@ -1001,7 +1062,6 @@
                 return grid;
             }
 
-            // 정답 보드에서 지정된 개수만큼 빈 칸 제거
             createPuzzle(solutionGrid, removeCount) {
                 const puzzle = solutionGrid.map(row => [...row]);
                 const positions = [];
@@ -1018,14 +1078,13 @@
                 return puzzle;
             }
 
-            // 셀 선택
             selectCell(row, col) {
                 if (this.isPaused || this.isGameOver) return;
+                this.errorCell = null;
                 this.selected = { row, col };
                 this.render();
             }
 
-            // 방향키로 셀 이동
             moveSelection(arrowKey) {
                 let { row, col } = this.selected;
                 if (row === -1 || col === -1) {
@@ -1040,7 +1099,6 @@
                 this.selectCell(row, col);
             }
 
-            // 메모 모드 전환
             toggleNotesMode() {
                 if (this.isPaused || this.isGameOver) return;
                 this.isNotesMode = !this.isNotesMode;
@@ -1055,7 +1113,6 @@
                 }
             }
 
-            // 실행 취소를 위한 상태 저장
             saveHistory() {
                 this.history.push({
                     board: this.board.map(r => [...r]),
@@ -1066,7 +1123,6 @@
                 }
             }
 
-            // 실행 취소 (Undo)
             undo() {
                 if (this.isPaused || this.isGameOver) return;
                 if (this.history.length === 0) {
@@ -1076,11 +1132,11 @@
                 const prev = this.history.pop();
                 this.board = prev.board;
                 this.notes = prev.notes;
+                this.errorCell = null;
                 this.render();
                 this.showToast('이전 상태로 되돌렸습니다.');
             }
 
-            // 선택된 셀 지우기
             eraseCell() {
                 if (this.isPaused || this.isGameOver) return;
                 const { row, col } = this.selected;
@@ -1099,10 +1155,10 @@
                 this.saveHistory();
                 this.board[row][col] = 0;
                 this.notes[row][col].clear();
+                this.errorCell = null;
                 this.render();
             }
 
-            // 힌트 사용
             useHint() {
                 if (this.isPaused || this.isGameOver) return;
                 if (this.hintsLeft <= 0) {
@@ -1111,7 +1167,6 @@
                 }
 
                 let { row, col } = this.selected;
-                // 선택된 셀이 없거나 이미 채워진 셀이라면 빈 칸 중 하나를 자동 탐색
                 if (row === -1 || col === -1 || this.board[row][col] !== 0) {
                     const emptyList = [];
                     for (let r = 0; r < 9; r++) {
@@ -1129,16 +1184,16 @@
                 this.board[row][col] = correctNum;
                 this.hintCells[row][col] = true;
                 this.notes[row][col].clear();
+                this.errorCell = null;
                 this.cleanRelatedNotes(row, col, correctNum);
 
                 this.hintsLeft--;
                 this.updateStatusUI();
-                this.render(true, false);
+                this.render();
                 this.showToast(`힌트를 사용했습니다. (${this.hintsLeft}회 남음)`);
                 this.checkWinCondition();
             }
 
-            // 숫자(1~9) 입력 처리
             inputNumber(num) {
                 if (this.isPaused || this.isGameOver) return;
                 const { row, col } = this.selected;
@@ -1147,13 +1202,11 @@
                     return;
                 }
 
-                // 고정된 문제 숫자 또는 힌트 숫자는 변경 불가
                 if (this.initialBoard[row][col] !== 0 || this.hintCells[row][col]) {
                     this.showToast('고정된 숫자는 변경할 수 없습니다.');
                     return;
                 }
 
-                // 메모 모드인 경우
                 if (this.isNotesMode) {
                     if (this.board[row][col] !== 0) {
                         this.showToast('이미 숫자가 채워진 칸에는 메모할 수 없습니다.');
@@ -1169,35 +1222,31 @@
                     return;
                 }
 
-                // 일반 입력 모드: 이미 같은 정답이 들어있으면 무시
                 if (this.board[row][col] === num && num === this.solution[row][col]) {
                     return;
                 }
 
-                // 정답 여부 확인
                 if (num === this.solution[row][col]) {
                     this.saveHistory();
                     this.board[row][col] = num;
                     this.notes[row][col].clear();
+                    this.errorCell = null;
                     this.cleanRelatedNotes(row, col, num);
-                    this.render(true, false);
+                    this.render();
                     this.checkWinCondition();
                 } else {
-                    // 오답 처리 및 실수 카운트 증가
                     this.mistakes++;
+                    this.errorCell = { row, col, num };
                     this.updateStatusUI();
-
-                    const prevVal = this.board[row][col];
-                    this.board[row][col] = num;
-                    this.render(false, true);
+                    this.render();
 
                     if (this.mistakes >= this.maxMistakes) {
                         this.endGame(false);
                     } else {
                         this.showToast(`틀린 숫자입니다! (실수 ${this.mistakes}/${this.maxMistakes})`);
                         setTimeout(() => {
-                            if (!this.isGameOver && this.board[row][col] === num) {
-                                this.board[row][col] = prevVal;
+                            if (!this.isGameOver && this.errorCell && this.errorCell.row === row && this.errorCell.col === col) {
+                                this.errorCell = null;
                                 this.render();
                             }
                         }, 650);
@@ -1205,7 +1254,6 @@
                 }
             }
 
-            // 특정 칸에 정답 입력 시 같은 행, 열, 3x3 박스의 메모에서 해당 숫자 자동 제거
             cleanRelatedNotes(row, col, num) {
                 const boxStartRow = Math.floor(row / 3) * 3;
                 const boxStartCol = Math.floor(col / 3) * 3;
@@ -1220,7 +1268,6 @@
                 }
             }
 
-            // 퍼즐 완료 확인
             checkWinCondition() {
                 for (let r = 0; r < 9; r++) {
                     for (let c = 0; c < 9; c++) {
@@ -1232,7 +1279,6 @@
                 this.endGame(true);
             }
 
-            // 게임 종료 모달 표시
             endGame(isWin) {
                 this.isGameOver = true;
                 this.stopTimer();
@@ -1264,7 +1310,6 @@
                 modal.classList.remove('hidden');
             }
 
-            // 일시정지 / 재개
             setPaused(paused) {
                 if (this.isGameOver) return;
                 this.isPaused = paused;
@@ -1276,7 +1321,6 @@
                 }
             }
 
-            // 타이머 제어
             startTimer() {
                 this.stopTimer();
                 this.timerId = setInterval(() => {
@@ -1300,14 +1344,12 @@
                 return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
             }
 
-            // 상태 표시줄(실수, 힌트, 타이머) 동기화
             updateStatusUI() {
                 this.mistakeEl.textContent = `${this.mistakes}/${this.maxMistakes}`;
                 this.hintCountEl.textContent = this.hintsLeft;
                 this.timerEl.textContent = this.formatTime(this.seconds);
             }
 
-            // 토스트 안내 메시지 출력
             showToast(msg) {
                 this.toastEl.textContent = msg;
                 this.toastEl.classList.add('show');
@@ -1317,29 +1359,27 @@
                 }, 2200);
             }
 
-            // 전체 보드 및 숫자 패드 렌더링
-            render(animatePop = false, animateError = false) {
-                const cells = this.boardEl.children;
+            // SVG 배경 하이라이트, 숫자/메모 및 숫자 패드 렌더링
+            render() {
+                this.contentLayer.innerHTML = '';
                 const { row: selR, col: selC } = this.selected;
                 const selectedVal = (selR !== -1 && selC !== -1) ? this.board[selR][selC] : 0;
-
-                // 숫자별 남은 개수 계산 (각 숫자당 총 9개)
                 const remainingCounts = Array(10).fill(9);
 
                 for (let r = 0; r < 9; r++) {
                     for (let c = 0; c < 9; c++) {
-                        const idx = r * 9 + c;
-                        const cellEl = cells[idx];
                         const val = this.board[r][c];
-
                         if (val !== 0 && val === this.solution[r][c]) {
                             remainingCounts[val]--;
                         }
 
-                        // 셀 배경 및 상태 클래스 초기화
-                        cellEl.className = 'sudoku-cell';
+                        // 셀 배경색 결정
+                        let fill = '#ffffff';
+                        const isErrCell = (this.errorCell && this.errorCell.row === r && this.errorCell.col === c);
 
-                        if (selR !== -1 && selC !== -1) {
+                        if (isErrCell) {
+                            fill = '#fee2e2';
+                        } else if (selR !== -1 && selC !== -1) {
                             const sameRow = (r === selR);
                             const sameCol = (c === selC);
                             const sameBox = (
@@ -1348,52 +1388,78 @@
                             );
 
                             if (sameRow && sameCol) {
-                                cellEl.classList.add('cell-selected');
+                                fill = '#bfdbfe';
+                            } else if (selectedVal !== 0 && val === selectedVal) {
+                                fill = '#dbeafe';
                             } else if (sameRow || sameCol || sameBox) {
-                                cellEl.classList.add('cell-related');
-                            }
-
-                            if (selectedVal !== 0 && val === selectedVal && !(sameRow && sameCol)) {
-                                cellEl.classList.add('cell-same-num');
+                                fill = '#f1f5f9';
                             }
                         }
+                        this.cellBgRects[r][c].setAttribute('fill', fill);
 
-                        // 셀 내부 콘텐츠 렌더링
-                        if (val !== 0) {
-                            cellEl.innerHTML = '';
-                            const span = document.createElement('span');
-                            span.textContent = val;
+                        const centerX = c * this.cellSize + this.cellSize / 2;
+                        const centerY = r * this.cellSize + this.cellSize / 2;
 
-                            if (this.initialBoard[r][c] !== 0) {
-                                span.className = 'text-fixed';
-                            } else if (this.hintCells[r][c]) {
-                                span.className = 'text-hint';
-                            } else {
-                                span.className = 'text-user';
-                            }
+                        // 오답 일시 표시
+                        if (isErrCell) {
+                            const errText = this.createSVGEl('text', {
+                                x: centerX,
+                                y: centerY + 2,
+                                class: 'svg-num-error'
+                            });
+                            errText.textContent = this.errorCell.num;
+                            this.contentLayer.appendChild(errText);
+                        } else if (val !== 0) {
+                            let cls = 'svg-num-user';
+                            if (this.initialBoard[r][c] !== 0) cls = 'svg-num-fixed';
+                            else if (this.hintCells[r][c]) cls = 'svg-num-hint';
 
-                            if (r === selR && c === selC) {
-                                if (animatePop) span.classList.add('pop-anim');
-                                if (animateError) cellEl.classList.add('cell-error');
-                            }
-                            cellEl.appendChild(span);
+                            const numText = this.createSVGEl('text', {
+                                x: centerX,
+                                y: centerY + 2,
+                                class: cls
+                            });
+                            numText.textContent = val;
+                            this.contentLayer.appendChild(numText);
                         } else if (this.notes[r][c].size > 0) {
-                            // 메모(후보 숫자) 표시
-                            let notesHTML = '<div class="notes-grid">';
+                            // 3x3 후보 메모 SVG 텍스트
+                            const subSize = this.cellSize / 3;
                             for (let n = 1; n <= 9; n++) {
-                                const hasNote = this.notes[r][c].has(n);
-                                const isSameAsSelected = (hasNote && selectedVal === n);
-                                notesHTML += `<span class="note-item ${isSameAsSelected ? 'highlight-note' : ''}">${hasNote ? n : ''}</span>`;
+                                if (!this.notes[r][c].has(n)) continue;
+                                const nr = Math.floor((n - 1) / 3);
+                                const nc = (n - 1) % 3;
+                                const nx = c * this.cellSize + nc * subSize + subSize / 2;
+                                const ny = r * this.cellSize + nr * subSize + subSize / 2 + 1;
+                                const isHigh = (selectedVal === n);
+
+                                const noteEl = this.createSVGEl('text', {
+                                    x: nx,
+                                    y: ny,
+                                    class: isHigh ? 'svg-note-highlight' : 'svg-note-text'
+                                });
+                                noteEl.textContent = n;
+                                this.contentLayer.appendChild(noteEl);
                             }
-                            notesHTML += '</div>';
-                            cellEl.innerHTML = notesHTML;
-                        } else {
-                            cellEl.innerHTML = '';
                         }
                     }
                 }
 
-                // 하단 숫자 패드 업데이트 (초보 난이도 유효 숫자 두껍게 강조 포함)
+                // 선택된 셀 강조 테두리
+                if (selR !== -1 && selC !== -1) {
+                    this.contentLayer.appendChild(this.createSVGEl('rect', {
+                        x: selC * this.cellSize + 3,
+                        y: selR * this.cellSize + 3,
+                        width: this.cellSize - 6,
+                        height: this.cellSize - 6,
+                        fill: 'none',
+                        stroke: '#2563eb',
+                        'stroke-width': 4,
+                        rx: 6,
+                        'pointer-events': 'none'
+                    }));
+                }
+
+                // 숫자 패드 업데이트
                 const isBeginnerEmptyCell = (
                     this.difficulty === 'easy' &&
                     selR !== -1 &&
@@ -1406,14 +1472,11 @@
                     const rem = Math.max(0, remainingCounts[num]);
                     btn.querySelector('.num-rem').textContent = rem;
 
-                    // 클래스 초기화
                     btn.className = 'num-btn';
 
                     if (rem === 0) {
                         btn.classList.add('completed-num');
                     } else if (isBeginnerEmptyCell) {
-                        // 초보(쉬움) 난이도에서 빈 칸 선택 시:
-                        // 현재 보드의 가로줄, 세로줄, 3x3 박스에 없는 유효 숫자인지 판별
                         if (this.isValidPlacement(this.board, selR, selC, num)) {
                             btn.classList.add('valid-candidate');
                         } else {
@@ -1424,7 +1487,6 @@
             }
         }
 
-        // DOM이 완전히 로드된 후 게임 인스턴스 안전하게 초기화
         window.addEventListener('DOMContentLoaded', () => {
             window.sudokuGame = new SudokuGame();
         });
