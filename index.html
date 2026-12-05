@@ -3,135 +3,300 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Skywoogi's Web Apps</title>
+  <title>Skywoogi Launcher</title>
   <style>
+    :root {
+      --bg-top: #1e293b;
+      --bg-bottom: #090d16;
+      --glass: rgba(255, 255, 255, 0.08);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --accent: #38bdf8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: #f4f6f8;
-      color: #333;
-      max-width: 800px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      background: radial-gradient(circle at top, var(--bg-top) 0%, var(--bg-bottom) 75%);
+      color: var(--text);
+      min-height: 100dvh;
+      max-width: 680px;
       margin: 0 auto;
-      padding: 40px 20px;
-    }
-    header {
-      text-align: center;
-      margin-bottom: 40px;
-    }
-    .stats-box {
-      background: #fff;
-      padding: 15px 20px;
-      border-radius: 10px;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.08);
-      margin-bottom: 30px;
-      font-size: 0.9rem;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 20px;
-    }
-    .card {
-      background: #fff;
-      border-radius: 12px;
-      padding: 24px;
-      box-shadow: 0 4px 10px rgba(0,0,0,0.06);
-      text-decoration: none;
-      color: inherit;
-      transition: transform 0.2s, box-shadow 0.2s;
+      padding: 14px 18px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      gap: 12px;
     }
-    .card:hover {
-      transform: translateY(-4px);
-      box-shadow: 0 8px 16px rgba(0,0,0,0.12);
+
+    /* 상단 상태/방문자 바 */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 14px;
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 16px;
+      backdrop-filter: blur(12px);
+      font-size: 0.82rem;
     }
-    .card h2 {
-      margin: 0 0 10px 0;
-      font-size: 1.25rem;
-      color: #0366d6;
+
+    .brand {
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
-    .card p {
-      margin: 0 0 20px 0;
-      font-size: 0.95rem;
-      color: #555;
-      line-height: 1.5;
+
+    .visitor-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 0.78rem;
     }
-    .btn {
-      display: inline-block;
+
+    /* 선택/호버된 앱 설명 프리뷰 */
+    .desc-banner {
+      padding: 8px 14px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--glass-border);
+      border-radius: 12px;
+      font-size: 0.82rem;
+      color: var(--muted);
       text-align: center;
-      background: #0366d6;
-      color: #fff;
-      padding: 10px;
-      border-radius: 6px;
-      font-weight: bold;
-      font-size: 0.9rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
+
+    .desc-banner strong {
+      color: var(--accent);
+    }
+
+    /* 앱 아이콘 그리드 */
+    .app-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px 12px;
+      align-content: center;
+      padding: 6px 4px;
+    }
+
+    .app-item {
+      text-decoration: none;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      transition: transform 0.16s ease;
+    }
+
+    .app-item:hover,
+    .app-item:focus-visible {
+      transform: translateY(-4px);
+      outline: none;
+    }
+
+    .app-icon {
+      width: 66px;
+      height: 66px;
+      border-radius: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2rem;
+      box-shadow:
+        0 8px 20px rgba(0, 0, 0, 0.45),
+        inset 0 1px 1px rgba(255, 255, 255, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .icon-sudoku {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+    }
+
+    .icon-tetris {
+      background: linear-gradient(135deg, #f59e0b, #ef4444);
+    }
+
+    .icon-b {
+      background: linear-gradient(135deg, #10b981, #0d9488);
+    }
+
+    .app-name {
+      font-size: 0.84rem;
+      font-weight: 600;
+      text-align: center;
+      line-height: 1.25;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+    }
+
+    .app-sub {
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.25;
+      max-width: 110px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 하단 독(Dock) 형태의 접속 기록 영역 */
+    .dock-box {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 18px;
+      padding: 10px 14px;
+      backdrop-filter: blur(12px);
+      font-size: 0.78rem;
+    }
+
+    .dock-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-weight: 600;
+    }
+
     #visit-log {
-      max-height: 100px;
+      list-style: none;
+      max-height: 54px;
       overflow-y: auto;
-      margin-top: 10px;
-      padding-left: 20px;
-      color: #666;
+      color: var(--muted);
+      font-size: 0.74rem;
+      line-height: 1.45;
+    }
+
+    @media (max-width: 480px) {
+      body {
+        padding: 10px 12px;
+        gap: 10px;
+      }
+      .app-icon {
+        width: 58px;
+        height: 58px;
+        border-radius: 15px;
+        font-size: 1.75rem;
+      }
+      .app-grid {
+        gap: 12px 8px;
+      }
+      #visit-log {
+        max-height: 46px;
+      }
     }
   </style>
 </head>
 <body>
 
-  <header>
-    <h1>Skywoogi 프로젝트 모음</h1>
-    <p>원하는 항목을 클릭하면 바로 실행됩니다.</p>
-    <!-- 전체 접속자 카운트 배지 -->
-    <img src="https://hits.seeyoufarm.com/api/count/incr/badge.svg?url=https%3A%2F%2Fskywoogi.github.io&count_bg=%230366D6&title_bg=%23555555&icon=&icon_color=%23E7E7E7&title=VISITORS&edge_flat=false" alt="방문자 수"/>
+  <header class="top-bar">
+    <div class="brand">📱 Skywoogi Apps</div>
+    <div class="visitor-pill">
+      <span>방문자</span>
+      <img
+        src="https://hits.seeyoufarm.com/api/count/incr/badge.svg?url=https%3A%2F%2Fskywoogi.github.io&count_bg=%230284C7&title_bg=%231E293B&icon=&icon_color=%23E7E7E7&title=HITS&edge_flat=false"
+        alt="방문자 수"
+      />
+    </div>
   </header>
 
-  <!-- 프로젝트 카드 목록 -->
-  <div class="grid">
-    <a href="./sudoku.html" class="card">
-      <div>
-        <h2>스도쿠 (Sudoku)</h2>
-        <p>웹 브라우저에서 바로 즐길 수 있는 클래식 숫자 퍼즐 게임입니다.</p>
-      </div>
-      <span class="btn">실행하기 →</span>
-    </a>
-
-    <a href="./tetris.html" class="card">
-      <div>
-        <h2>테트리스 (Tetris)</h2>
-        <p>키보드로 블록을 조작해 줄을 맞추는 아케이드 게임입니다.</p>
-      </div>
-      <span class="btn">실행하기 →</span>
-    </a>
-
-    <a href="./b.html" class="card">
-      <div>
-        <h2>프로젝트 B (b.html)</h2>
-        <p>해당 파일에 대한 설명을 여기에 자유롭게 수정해 입력하세요.</p>
-      </div>
-      <span class="btn">실행하기 →</span>
-    </a>
+  <div class="desc-banner" id="descBanner">
+    아이콘을 누르면 실행됩니다 · <strong>스도쿠</strong>, <strong>테트리스</strong>, <strong>프로젝트 B</strong>
   </div>
 
-  <!-- 내 브라우저 방문 기록 -->
-  <div class="stats-box" style="margin-top: 40px;">
-    <strong>내 접속 기록 (현재 기기 기준)</strong>
+  <main class="app-grid">
+    <a
+      href="./sudoku.html"
+      class="app-item"
+      data-title="스도쿠 (sudoku.html)"
+      data-desc="숫자 규칙으로 칸을 채우는 클래식 두뇌 퍼즐 게임입니다."
+    >
+      <div class="app-icon icon-sudoku">🔢</div>
+      <span class="app-name">스도쿠</span>
+      <span class="app-sub">숫자 퍼즐</span>
+    </a>
+
+    <a
+      href="./tetris.html"
+      class="app-item"
+      data-title="테트리스 (tetris.html)"
+      data-desc="떨어지는 블록을 회전·배치해 줄을 완성하는 아케이드 게임입니다."
+    >
+      <div class="app-icon icon-tetris">🧱</div>
+      <span class="app-name">테트리스</span>
+      <span class="app-sub">블록 아케이드</span>
+    </a>
+
+    <a
+      href="./b.html"
+      class="app-item"
+      data-title="프로젝트 B (b.html)"
+      data-desc="b.html 앱의 주요 기능이나 설명을 이곳에 적어주세요."
+    >
+      <div class="app-icon icon-b">🚀</div>
+      <span class="app-name">프로젝트 B</span>
+      <span class="app-sub">b.html</span>
+    </a>
+  </main>
+
+  <section class="dock-box">
+    <div class="dock-header">
+      <span>🕒 최근 접속 기록 (현재 브라우저)</span>
+      <span id="visitCountLabel"></span>
+    </div>
     <ul id="visit-log"></ul>
-  </div>
+  </section>
 
   <script>
+    // 아이콘 호버/포커스 시 상단 설명 바 갱신
+    const banner = document.getElementById('descBanner');
+    const defaultBannerHtml = banner.innerHTML;
+    document.querySelectorAll('.app-item').forEach(item => {
+      const showDesc = () => {
+        banner.innerHTML = `<strong>${item.dataset.title}</strong> — ${item.dataset.desc}`;
+      };
+      const resetDesc = () => {
+        banner.innerHTML = defaultBannerHtml;
+      };
+      item.addEventListener('mouseenter', showDesc);
+      item.addEventListener('focus', showDesc);
+      item.addEventListener('mouseleave', resetDesc);
+      item.addEventListener('blur', resetDesc);
+    });
+
     // 접속 시간 로컬 기록
     const logKey = 'skywoogi_visit_logs';
     const logs = JSON.parse(localStorage.getItem(logKey) || '[]');
     const now = new Date().toLocaleString('ko-KR');
-    
+
     logs.unshift(now);
-    if (logs.length > 20) logs.pop(); // 최근 20건만 유지
+    if (logs.length > 15) logs.pop();
     localStorage.setItem(logKey, JSON.stringify(logs));
 
+    const countLabel = document.getElementById('visitCountLabel');
+    if (countLabel) {
+      countLabel.textContent = `${logs.length}건 저장됨`;
+    }
+
     const logList = document.getElementById('visit-log');
-    logs.forEach(time => {
+    logs.forEach((time, idx) => {
       const li = document.createElement('li');
-      li.textContent = `방문 일시: ${time}`;
+      li.textContent = `${idx + 1}. ${time}`;
       logList.appendChild(li);
     });
   </script>
