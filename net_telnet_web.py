@@ -116,6 +116,7 @@ class HostEntry:
     enable_password: str = ""
     auto_login: bool = False
     init_script: str = ""
+    macros: Optional[List[Dict]] = None
 
     def to_dict(self) -> Dict:
         return asdict(self)
@@ -156,6 +157,11 @@ class HostEntry:
             enable_password=str(data.get("enable_password") or ""),
             auto_login=bool(data.get("auto_login", False)),
             init_script=str(data.get("init_script") or ""),
+            macros=[
+                {"label": str(m.get("label") or m.get("cmd") or "").strip(), "cmd": str(m.get("cmd") or m.get("label") or "").strip()}
+                for m in (data.get("macros") or [])
+                if isinstance(m, dict) and str(m.get("cmd") or m.get("label") or "").strip()
+            ] if isinstance(data.get("macros"), list) else [],
         )
 
 
@@ -296,6 +302,20 @@ class HostStore:
                     h.last_connected = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                     self._save_locked()
                     return
+
+    def update_macros(self, host_id: str, macros: List[Dict]) -> Optional[HostEntry]:
+        cleaned = [
+            {"label": str(m.get("label") or m.get("cmd") or "").strip(), "cmd": str(m.get("cmd") or m.get("label") or "").strip()}
+            for m in macros
+            if isinstance(m, dict) and str(m.get("cmd") or m.get("label") or "").strip()
+        ]
+        with self.lock:
+            for h in self.hosts:
+                if h.id == host_id:
+                    h.macros = cleaned
+                    self._save_locked()
+                    return h
+        return None
 
     # --- 백업 / 복원 ---
     def _create_backup_locked(self, label: str = "manual") -> Dict:
@@ -1474,6 +1494,123 @@ def icmp_ping_once(host: str, timeout: float = 2.0) -> Tuple[bool, float, Option
         return False, (time.perf_counter() - start) * 1000.0, None, f"오류: {exc}"
 
 
+def _ipv4_class(ip_obj: ipaddress.IPv4Address) -> str:
+    first = int(str(ip_obj).split(".")[0])
+    if first < 128:
+        return "A"
+    if first < 192:
+        return "B"
+    if first < 224:
+        return "C"
+    if first < 240:
+        return "D (멀티캐스트)"
+    return "E (예약)"
+
+
+def calculate_cidr(raw_spec: str, split_prefix: Optional[int] = None) -> Tuple[Optional[Dict], Optional[str]]:
+    """IPv4/IPv6 CIDR 및 서브넷 분할 계산."""
+    spec = strip_brackets(raw_spec.strip())
+    if not spec:
+        return None, "IP 또는 CIDR을 입력하세요."
+    if "/" not in spec:
+        try:
+            ip_obj = ipaddress.ip_address(spec)
+            spec = f"{ip_obj}/{'128' if ip_obj.version == 6 else '32'}"
+        except ValueError:
+            return None, f"유효하지 않은 IP/CIDR 형식: {raw_spec}"
+
+    try:
+        net = ipaddress.ip_network(spec, strict=False)
+    except ValueError as exc:
+        return None, f"유효하지 않은 CIDR: {exc}"
+
+    total = net.num_addresses
+    if net.version == 4:
+        if net.prefixlen == 32:
+            first_u = last_u = str(net.network_address)
+            usable = 1
+        elif net.prefixlen == 31:
+            first_u = str(net.network_address)
+            last_u = str(net.broadcast_address)
+            usable = 2
+        else:
+            first_u = str(ipaddress.IPv4Address(int(net.network_address) + 1))
+            last_u = str(ipaddress.IPv4Address(int(net.broadcast_address) - 1))
+            usable = max(0, total - 2)
+        bcast = str(net.broadcast_address)
+        wildcard = str(net.hostmask)
+        ip_class = _ipv4_class(net.network_address)
+        bin_mask = ".".join(f"{int(o):08b}" for o in str(net.netmask).split("."))
+    else:
+        first_u = str(net.network_address)
+        last_u = str(ipaddress.IPv6Address(int(net.network_address) + total - 1))
+        usable = total
+        bcast = "-"
+        wildcard = str(net.hostmask)
+        ip_class = "IPv6"
+        bin_mask = "-"
+
+    subnets: List[Dict] = []
+    split_note = ""
+    if split_prefix is not None:
+        max_p = 128 if net.version == 6 else 32
+        if split_prefix <= net.prefixlen or split_prefix > max_p:
+            return None, f"분할 프리픽스는 {net.prefixlen + 1} ~ {max_p} 사이여야 합니다."
+        cap = 256
+        total_sub = 1 << (split_prefix - net.prefixlen)
+        for idx, sn in enumerate(net.subnets(new_prefix=split_prefix)):
+            if idx >= cap:
+                split_note = f"전체 {total_sub:,}개 중 상위 {cap}개만 표시됩니다."
+                break
+            if sn.version == 4:
+                if sn.prefixlen == 32:
+                    fu = lu = str(sn.network_address)
+                    uc = 1
+                elif sn.prefixlen == 31:
+                    fu, lu, uc = str(sn.network_address), str(sn.broadcast_address), 2
+                else:
+                    fu = str(ipaddress.IPv4Address(int(sn.network_address) + 1))
+                    lu = str(ipaddress.IPv4Address(int(sn.broadcast_address) - 1))
+                    uc = max(0, sn.num_addresses - 2)
+                bc = str(sn.broadcast_address)
+            else:
+                fu = str(sn.network_address)
+                lu = str(ipaddress.IPv6Address(int(sn.network_address) + sn.num_addresses - 1))
+                uc = sn.num_addresses
+                bc = "-"
+            subnets.append({
+                "index": idx + 1,
+                "cidr": str(sn),
+                "network": str(sn.network_address),
+                "broadcast": bc,
+                "first_usable": fu,
+                "last_usable": lu,
+                "usable": f"{uc:,}",
+            })
+
+    return {
+        "input": raw_spec.strip(),
+        "version": net.version,
+        "network_cidr": str(net),
+        "network_address": str(net.network_address),
+        "broadcast_address": bcast,
+        "netmask": str(net.netmask),
+        "wildcard_mask": wildcard,
+        "prefixlen": net.prefixlen,
+        "first_usable": first_u,
+        "last_usable": last_u,
+        "total_addresses": f"{total:,}",
+        "usable_hosts": f"{usable:,}",
+        "ip_class": ip_class,
+        "is_private": bool(net.is_private),
+        "is_loopback": bool(net.is_loopback),
+        "is_global": bool(net.is_global),
+        "binary_netmask": bin_mask,
+        "subnets": subnets,
+        "split_note": split_note,
+    }, None
+
+
 COMMON_PORTS = {
     21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 69: "TFTP",
     80: "HTTP", 110: "POP3", 123: "NTP", 143: "IMAP", 161: "SNMP", 389: "LDAP",
@@ -1615,108 +1752,256 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <title>NetTelnet Web Manager v2</title>
 <style>
   :root {
+    /* Apple macOS Light (기본) */
+    --bg: #f5f5f7;
+    --panel: rgba(255, 255, 255, 0.88);
+    --sidebar: rgba(242, 242, 247, 0.78);
+    --header-bg: rgba(255, 255, 255, 0.76);
+    --subbar-bg: rgba(248, 248, 250, 0.72);
+    --surface: #ffffff;
+    --surface-soft: rgba(0, 0, 0, 0.045);
+    --surface-hover: rgba(0, 0, 0, 0.075);
+    --border: rgba(0, 0, 0, 0.09);
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --accent: #007aff;
+    --accent-hover: #0062cc;
+    --accent-soft: rgba(0, 122, 255, 0.12);
+    --serial: #af52de;
+    --ok: #34c759;
+    --warn: #ff9f0a;
+    --err: #ff3b30;
+    --term-bg: #111214;
+    --term-fg: #e5e7eb;
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.07);
+    --shadow-lg: 0 22px 60px rgba(0, 0, 0, 0.18);
+    --mono: "SF Mono", "Cascadia Mono", "Consolas", "Menlo", "D2Coding", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Pretendard", "Malgun Gothic", "Segoe UI", sans-serif;
+  }
+  [data-theme="dark"] {
+    --bg: #1c1c1e;
+    --panel: rgba(36, 36, 38, 0.9);
+    --sidebar: rgba(44, 44, 46, 0.78);
+    --header-bg: rgba(28, 28, 30, 0.78);
+    --subbar-bg: rgba(36, 36, 38, 0.72);
+    --surface: #2c2c2e;
+    --surface-soft: rgba(255, 255, 255, 0.07);
+    --surface-hover: rgba(255, 255, 255, 0.12);
+    --border: rgba(255, 255, 255, 0.11);
+    --text: #f5f5f7;
+    --muted: #98989d;
+    --accent: #0a84ff;
+    --accent-hover: #409cff;
+    --accent-soft: rgba(10, 132, 255, 0.22);
+    --serial: #bf5af2;
+    --ok: #30d158;
+    --warn: #ffd60a;
+    --err: #ff453a;
+    --term-bg: #0e0e10;
+    --term-fg: #e5e7eb;
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.32);
+    --shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.55);
+  }
+  [data-theme="classic"] {
+    /* 기존 클래식 다크 슬레이트 디자인 */
     --bg: #0f172a;
     --panel: #111827;
+    --sidebar: #111827;
+    --header-bg: #020617;
+    --subbar-bg: #1e293b;
     --surface: #1e293b;
+    --surface-soft: rgba(30, 41, 59, 0.65);
     --surface-hover: #293548;
     --border: #334155;
     --text: #f1f5f9;
     --muted: #94a3b8;
     --accent: #3b82f6;
     --accent-hover: #2563eb;
+    --accent-soft: rgba(59, 130, 246, 0.2);
     --serial: #a855f7;
     --ok: #10b981;
     --warn: #f59e0b;
     --err: #ef4444;
     --term-bg: #020617;
-    --mono: "Cascadia Mono", "Consolas", "SF Mono", "Menlo", "D2Coding", "DejaVu Sans Mono", monospace;
-    --sans: "Malgun Gothic", "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --term-fg: #e2e8f0;
+    --shadow-sm: none;
+    --shadow-md: none;
+    --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
   }
+  [data-theme="classic"] header,
+  [data-theme="classic"] aside,
+  [data-theme="classic"] .tabs-bar {
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  [data-theme="classic"] .card,
+  [data-theme="classic"] .terminal,
+  [data-theme="classic"] .stats-bar,
+  [data-theme="classic"] .modal {
+    border-radius: 8px;
+  }
+  [data-theme="classic"] .btn,
+  [data-theme="classic"] input[type="text"],
+  [data-theme="classic"] input[type="number"],
+  [data-theme="classic"] input[type="password"],
+  [data-theme="classic"] select,
+  [data-theme="classic"] textarea {
+    border-radius: 6px;
+  }
+  [data-theme="classic"] .tab {
+    border-radius: 7px 7px 0 0;
+  }
+  [data-theme="classic"] .host-actions {
+    opacity: 0.9;
+  }
+  [data-theme="classic"] .c-ok { color: #4ade80; }
+  [data-theme="classic"] .c-warn { color: #facc15; }
+  [data-theme="classic"] .c-err { color: #f87171; }
+  [data-theme="classic"] .c-info { color: #38bdf8; }
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); font-size: 13px; }
+  html, body {
+    height: 100%; margin: 0; font-family: var(--sans);
+    background: var(--bg); color: var(--text); font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
   button, input, select, textarea { font-family: inherit; font-size: 13px; }
+  code {
+    font-family: var(--mono); font-size: 11.5px;
+    background: var(--surface-soft); padding: 1px 5px; border-radius: 5px;
+  }
 
   .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
   header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 0 16px; height: 48px; background: #020617; border-bottom: 1px solid var(--border); flex-shrink: 0;
+    padding: 0 18px; height: 50px;
+    background: var(--header-bg); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
   }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
-  .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
-  .header-meta { color: var(--muted); font-size: 12px; display: flex; gap: 10px; align-items: center; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; letter-spacing: -0.02em; }
+  .brand-dot {
+    width: 11px; height: 11px; border-radius: 50%;
+    background: linear-gradient(135deg, #34c759, #007aff);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .header-meta { color: var(--muted); font-size: 12px; display: flex; gap: 8px; align-items: center; }
 
   .main { display: flex; flex: 1; min-height: 0; }
 
-  /* Sidebar */
+  /* Frosted macOS Sidebar */
   aside {
-    width: 340px; min-width: 270px; max-width: 460px;
-    background: var(--panel); border-right: 1px solid var(--border);
+    width: 328px; min-width: 265px; max-width: 440px;
+    background: var(--sidebar); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+    border-right: 1px solid var(--border);
     display: flex; flex-direction: column; flex-shrink: 0;
   }
-  .side-top { padding: 12px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+  .side-top { padding: 14px 12px 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 9px; }
   .search-row { display: flex; gap: 6px; align-items: center; }
-  input[type="text"], input[type="number"], select, textarea {
-    background: var(--bg); color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 6px 9px; outline: none;
+  input[type="text"], input[type="number"], input[type="password"], select, textarea {
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    border-radius: 10px; padding: 6px 10px; outline: none;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    font-variant-numeric: tabular-nums;
   }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-  .search-row input { flex: 1; min-width: 0; }
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .search-row input { flex: 1; min-width: 0; border-radius: 999px; padding: 6px 12px; }
+
   .btn {
     background: var(--surface); color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 6px 10px; cursor: pointer; font-weight: 600; transition: 0.12s;
+    border-radius: 9px; padding: 6px 11px; cursor: pointer; font-weight: 600;
+    box-shadow: var(--shadow-sm);
+    transition: background 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease;
     display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap;
   }
   .btn:hover { background: var(--surface-hover); }
-  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:active { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--accent); border-color: transparent; color: #fff;
+    box-shadow: 0 2px 8px rgba(0, 122, 255, 0.28);
+  }
   .btn-primary:hover { background: var(--accent-hover); }
-  .btn-serial { background: rgba(168,85,247,.2); border-color: rgba(168,85,247,.5); color: #e9d5ff; }
-  .btn-serial:hover { background: rgba(168,85,247,.35); }
-  .btn-danger { background: rgba(239,68,68,.15); border-color: rgba(239,68,68,.4); color: #fca5a5; }
-  .btn-danger:hover { background: rgba(239,68,68,.28); }
-  .btn-sm { padding: 4px 8px; font-size: 12px; }
+  .btn-serial {
+    background: rgba(175, 82, 222, 0.14); border-color: rgba(175, 82, 222, 0.35); color: var(--serial);
+  }
+  .btn-serial:hover { background: rgba(175, 82, 222, 0.24); }
+  .btn-danger {
+    background: rgba(255, 59, 48, 0.10); border-color: rgba(255, 59, 48, 0.28); color: var(--err);
+  }
+  .btn-danger:hover { background: rgba(255, 59, 48, 0.18); }
+  .btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 8px; }
   .row { display: flex; gap: 6px; }
   .row > .grow { flex: 1; }
 
-  .tree { flex: 1; overflow-y: auto; padding: 8px; }
-  .region-group { margin-bottom: 6px; }
+  .tree { flex: 1; overflow-y: auto; padding: 8px 10px; }
+  .region-group { margin-bottom: 5px; }
   .region-header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 6px 8px; border-radius: 6px; cursor: pointer; user-select: none;
-    font-weight: 700; color: #cbd5e1; background: rgba(30,41,59,.45);
+    padding: 6px 10px; border-radius: 9px; cursor: pointer; user-select: none;
+    font-weight: 600; font-size: 12.5px; color: var(--text);
+    transition: background 0.14s ease;
   }
-  .region-header:hover { background: var(--surface); }
-  .region-count { color: var(--muted); font-size: 11px; font-weight: 600; }
-  .host-list { padding: 4px 0 2px 8px; display: flex; flex-direction: column; gap: 3px; }
+  .region-header:hover { background: var(--surface-soft); }
+  .region-count {
+    color: var(--muted); font-size: 11px; font-weight: 600;
+    background: var(--surface-soft); padding: 1px 7px; border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+  }
+  .host-list { padding: 3px 0 3px 10px; display: flex; flex-direction: column; gap: 2px; }
   .host-item {
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 7px 9px; border-radius: 6px; cursor: pointer; border: 1px solid transparent;
+    padding: 7px 10px; border-radius: 10px; cursor: pointer; border: 1px solid transparent;
+    transition: background 0.14s ease, border-color 0.14s ease;
   }
-  .host-item:hover { background: var(--surface); }
-  .host-item.active { background: rgba(59,130,246,.18); border-color: rgba(59,130,246,.55); }
+  .host-item:hover { background: var(--surface-soft); }
+  .host-item.active {
+    background: var(--accent-soft); border-color: rgba(0, 122, 255, 0.25);
+  }
   .host-main { min-width: 0; flex: 1; }
   .host-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .host-sub { color: var(--muted); font-size: 11px; font-family: var(--mono); margin-top: 2px; display: flex; gap: 5px; align-items: center; }
-  .star { color: #fbbf24; margin-right: 3px; }
-  .badge { font-size: 10px; padding: 1px 5px; border-radius: 99px; background: var(--surface-hover); color: #cbd5e1; font-family: var(--sans); }
-  .badge-serial { background: rgba(168,85,247,.25); color: #e9d5ff; }
-  .host-actions { display: flex; gap: 3px; opacity: 0.9; }
+  .host-sub {
+    color: var(--muted); font-size: 11px; font-family: var(--mono);
+    margin-top: 2px; display: flex; gap: 5px; align-items: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .star { color: var(--warn); margin-right: 3px; }
+  .badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    background: var(--surface-soft); color: var(--muted); font-family: var(--sans); font-weight: 600;
+  }
+  .badge-serial { background: rgba(175, 82, 222, 0.16); color: var(--serial); }
+  .host-actions { display: flex; gap: 3px; opacity: 0; transition: opacity 0.15s ease; }
+  .host-item:hover .host-actions, .host-item.active .host-actions { opacity: 1; }
 
-  .side-bottom { padding: 10px 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+  .side-bottom {
+    padding: 10px 12px; border-top: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 6px;
+  }
 
-  /* Workspace */
+  /* Workspace & Segmented Tab Bar */
   .workspace { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   .tabs-bar {
-    display: flex; align-items: center; gap: 4px; padding: 6px 10px 0 10px;
-    background: var(--panel); border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0;
+    display: flex; align-items: center; gap: 4px;
+    padding: 8px 14px; background: var(--subbar-bg);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0;
   }
   .tab {
-    padding: 8px 13px; border-radius: 7px 7px 0 0; cursor: pointer;
-    color: var(--muted); font-weight: 600; border: 1px solid transparent; border-bottom: none;
+    padding: 6px 13px; border-radius: 999px; cursor: pointer;
+    color: var(--muted); font-weight: 600; font-size: 12.5px;
+    border: 1px solid transparent;
     display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   }
-  .tab:hover { color: var(--text); background: rgba(30,41,59,.5); }
-  .tab.active { color: var(--text); background: var(--bg); border-color: var(--border); }
+  .tab:hover { color: var(--text); background: var(--surface-soft); }
+  .tab.active {
+    color: var(--text); background: var(--surface);
+    border-color: var(--border); box-shadow: var(--shadow-sm);
+  }
   .tab-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
   .tab-dot.ok { background: var(--ok); }
   .tab-dot.warn { background: var(--warn); }
@@ -1725,61 +2010,90 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .tab-close:hover { color: var(--err); }
 
   .tab-panels { flex: 1; position: relative; min-height: 0; }
-  .panel-view { position: absolute; inset: 0; display: none; flex-direction: column; padding: 10px; gap: 8px; }
+  .panel-view { position: absolute; inset: 0; display: none; flex-direction: column; padding: 14px; gap: 10px; }
   .panel-view.active { display: flex; }
 
   .card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 11px 13px;
-    display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 13px 16px;
+    box-shadow: var(--shadow-md);
+    display: flex; flex-direction: column; gap: 9px; flex-shrink: 0;
   }
-  .card-title { font-weight: 700; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .form-grid { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+  .card-title { font-weight: 700; font-size: 14px; letter-spacing: -0.015em; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .form-grid { display: flex; flex-wrap: wrap; gap: 9px; align-items: flex-end; }
   .field { display: flex; flex-direction: column; gap: 4px; }
   .field label { color: var(--muted); font-size: 11px; font-weight: 600; }
 
   .terminal {
-    flex: 1; min-height: 0; background: var(--term-bg); color: #e2e8f0;
-    border: 1px solid var(--border); border-radius: 8px; padding: 12px;
-    font-family: var(--mono); font-size: 13px; line-height: 1.48;
+    flex: 1; min-height: 0; background: var(--term-bg); color: var(--term-fg);
+    border: 1px solid rgba(0,0,0,0.16); border-radius: 14px; padding: 14px 16px;
+    font-family: var(--mono); font-size: 13px; line-height: 1.52;
+    font-variant-numeric: tabular-nums;
+    box-shadow: var(--shadow-md);
     overflow-y: auto; white-space: pre-wrap; word-break: break-word;
   }
-  .c-ok { color: #4ade80; }
-  .c-warn { color: #facc15; }
-  .c-err { color: #f87171; }
-  .c-info { color: #38bdf8; }
+  /* Soft Apple-inspired ANSI status palette */
+  .c-ok { color: #5cd679; }
+  .c-warn { color: #ffd454; }
+  .c-err { color: #ff6961; }
+  .c-info { color: #64b5ff; }
 
-  .macro-bar { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+  .macro-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .stats-bar {
-    display: flex; gap: 14px; flex-wrap: wrap; font-family: var(--mono); font-size: 12px;
-    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; flex-shrink: 0;
+    display: flex; gap: 16px; flex-wrap: wrap; font-family: var(--mono); font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 9px 14px; box-shadow: var(--shadow-sm); flex-shrink: 0;
   }
   .stats-bar span b { color: var(--text); }
 
-  /* Modal */
+  /* Frosted Modals & Command Palette */
   .modal-backdrop {
-    position: fixed; inset: 0; background: rgba(2,6,23,.72); display: none;
-    align-items: center; justify-content: center; z-index: 50; padding: 16px;
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.36);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px;
   }
   .modal-backdrop.open { display: flex; }
   .modal {
-    width: 100%; max-width: 520px; background: var(--panel); border: 1px solid var(--border);
-    border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px;
-    box-shadow: 0 24px 60px rgba(0,0,0,.55); max-height: 90vh; overflow-y: auto;
+    width: 100%; max-width: 520px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 13px;
+    box-shadow: var(--shadow-lg); max-height: 90vh; overflow-y: auto;
   }
-  .modal h3 { margin: 0; font-size: 16px; }
+  .modal h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
   .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .modal-grid .full { grid-column: 1 / -1; }
   .modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 
-  .backup-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
+  .backup-list { display: flex; flex-direction: column; gap: 7px; max-height: 280px; overflow-y: auto; }
   .backup-item {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+    background: var(--surface-soft); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
   }
   .backup-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); }
   .pill-tabs { display: flex; gap: 6px; }
-  .hint { color: var(--muted); font-size: 11px; }
+  .hint { color: var(--muted); font-size: 11.5px; }
   .empty-state { color: var(--muted); text-align: center; padding: 24px 12px; }
+
+  .cmd-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
+  .cmd-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 11px; border-radius: 9px; cursor: pointer;
+    transition: background 0.12s ease;
+  }
+  .cmd-item:hover { background: var(--accent-soft); }
+  .cmd-item .sub { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+  /* Subtle macOS-style inline bars */
+  .subbar-quick {
+    display: flex; align-items: center; gap: 6px; padding: 7px 18px;
+    background: var(--subbar-bg); border-bottom: 1px solid var(--border);
+    flex-shrink: 0; flex-wrap: wrap;
+  }
+  .subbar-net {
+    display: flex; align-items: center; gap: 8px; padding: 5px 18px;
+    background: var(--subbar-bg); border-bottom: 1px solid var(--border);
+    flex-shrink: 0; flex-wrap: wrap; font-size: 12px;
+  }
 </style>
 </head>
 <body>
@@ -1790,13 +2104,18 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <span>NetTelnet Web Manager v2</span>
     </div>
     <div class="header-meta">
-      <span>Telnet · 시리얼(COM) · 일괄 등록 · 백업/복원 · TCP Ping/Tracert</span>
+      <button class="btn btn-sm" id="btnCmdPalette" title="빠른 검색 및 이동 (Ctrl+K / ⌘K)">검색 ⌘K</button>
       <button class="btn btn-sm" id="btnHeaderBackup">백업 / 복원</button>
+      <select id="themeSelect" title="디자인 테마 선택" style="padding:4px 8px;font-size:12px;font-weight:600;">
+        <option value="light">Apple 라이트</option>
+        <option value="dark">Apple 다크</option>
+        <option value="classic">기존 클래식</option>
+      </select>
     </div>
   </header>
 
-  <div style="display:flex;align-items:center;gap:6px;padding:7px 14px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap;">
-    <span style="font-weight:700;font-size:12px;color:#cbd5e1;">수동 즉시 접속:</span>
+  <div class="subbar-quick">
+    <span style="font-weight:700;font-size:12px;color:var(--muted);">즉시 접속:</span>
     <select id="quickProto" style="padding:4px 8px;">
       <option value="telnet">Telnet (IPv4/IPv6)</option>
       <option value="serial">시리얼 (COM)</option>
@@ -1816,8 +2135,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <button class="btn btn-sm" id="btnManualPing">Ping</button>
   </div>
 
-  <div id="localNetBar" style="display:flex;align-items:center;gap:8px;padding:5px 14px;background:#0b1220;border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap;font-size:12px;">
-    <span style="font-weight:700;color:#94a3b8;">내 PC 네트워크:</span>
+  <div id="localNetBar" class="subbar-net">
+    <span style="font-weight:600;color:var(--muted);">내 PC 네트워크:</span>
     <span id="localNetItems" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;color:var(--muted);">불러오는 중...</span>
     <button class="btn btn-sm" id="btnRefreshNet" style="margin-left:auto;padding:2px 8px;font-size:11px;">새로고침</button>
   </div>
@@ -1826,7 +2145,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <!-- 좌측: 지역별 IP / 시리얼 관리 -->
     <aside>
       <div class="side-top">
-        <div style="font-weight:700; font-size:13px;">지역별 접속 장비 목록</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <span style="font-weight:700; font-size:13px;">지역별 접속 장비 목록</span>
+          <div class="row" style="gap:4px;">
+            <button class="btn btn-sm" id="btnCollapseAll" style="padding:2px 6px;font-size:11px;">모두 접기</button>
+            <button class="btn btn-sm" id="btnExpandAll" style="padding:2px 6px;font-size:11px;">모두 펼치기</button>
+          </div>
+        </div>
         <div class="search-row">
           <input type="text" id="searchInput" placeholder="지역, 장비명, IP, COM, 태그 검색..." />
           <label style="display:flex;align-items:center;gap:3px;font-size:12px;color:#fbbf24;cursor:pointer;white-space:nowrap;">
@@ -1865,6 +2190,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <div class="tab active" data-tab="ping">Ping (ICMP/TCP)</div>
         <div class="tab" data-tab="tracert">Tracert (ICMP/TCP)</div>
         <div class="tab" data-tab="portscan">IP / 포트 스캔</div>
+        <div class="tab" data-tab="cidr">CIDR 계산기</div>
         <div class="tab" data-tab="serial">시리얼(COM)</div>
       </div>
 
@@ -1973,6 +2299,25 @@ INDEX_HTML = r"""<!DOCTYPE html>
             <span>상태: <b>대기</b></span>
           </div>
           <div class="terminal" id="psOutput"></div>
+        </div>
+
+        <!-- CIDR IP 계산기 탭 -->
+        <div class="panel-view" id="panel-cidr">
+          <div class="card">
+            <div class="card-title">
+              <span>CIDR IP 계산기 — IPv4 / IPv6 서브넷 및 대역 분할</span>
+              <span class="hint">예: 192.168.10.25/24, 10.0.0.1/255.255.255.0, 2001:db8::/48</span>
+            </div>
+            <div class="form-grid">
+              <div class="field"><label>IP / CIDR (또는 서브넷 마스크)</label><input type="text" id="cidrInput" value="192.168.10.0/24" style="width:240px;font-family:var(--mono);" /></div>
+              <div class="field"><label>서브넷 분할 프리픽스 (선택)</label><input type="number" id="cidrSplit" placeholder="예: 26" min="1" max="128" style="width:120px" /></div>
+              <button class="btn btn-primary" id="btnCidrCalc">계산</button>
+              <button class="btn" id="btnCidrToScan">IP/포트 스캔에 입력</button>
+              <button class="btn" id="btnCidrToBulk">일괄 등록에 입력</button>
+            </div>
+          </div>
+          <div id="cidrSummary" class="card" style="display:none;"></div>
+          <div class="terminal" id="cidrOutput" style="white-space:normal;"></div>
         </div>
 
         <!-- 시리얼(COM) 빠른 접속 탭 -->
@@ -2125,6 +2470,30 @@ INDEX_HTML = r"""<!DOCTYPE html>
   </div>
 </div>
 
+<!-- Command Palette (Ctrl+K / ⌘K) -->
+<div class="modal-backdrop" id="cmdModal">
+  <div class="modal" style="max-width:500px;padding:14px;">
+    <input type="text" id="cmdSearch" placeholder="장비 이름, IP, 기능 검색... (Esc 닫기)" style="padding:10px 14px;border-radius:11px;font-size:14px;" />
+    <div class="cmd-list" id="cmdList"></div>
+  </div>
+</div>
+
+<!-- 장비별 빠른 명령어 편집 모달 -->
+<div class="modal-backdrop" id="macroModal">
+  <div class="modal" style="max-width:520px">
+    <h3 id="macroModalTitle">빠른 명령어 편집</h3>
+    <div class="hint">한 줄에 하나씩 <code>표시명|명령어</code> 형식으로 입력하세요. (<code>|</code> 생략 시 명령어를 그대로 버튼 이름으로 사용)</div>
+    <textarea id="macroEditorText" rows="9" style="font-family:var(--mono);font-size:12px;" placeholder="인터페이스|show ip int brief&#10;버전|show version&#10;설정 보기|show running-config&#10;uname -a"></textarea>
+    <div class="row" style="justify-content:space-between;align-items:center;">
+      <button class="btn btn-sm" id="btnMacroResetDefault">기본값 채우기</button>
+      <div class="row">
+        <button class="btn" id="btnMacroCancel">취소</button>
+        <button class="btn btn-primary" id="btnMacroSave">저장 및 적용</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- 스크립트 실행 / 프리셋 모달 -->
 <div class="modal-backdrop" id="scriptModal">
   <div class="modal" style="max-width:580px">
@@ -2173,6 +2542,7 @@ const state = {
   hosts: [],
   selectedId: null,
   collapsedRegions: new Set(),
+  initialCollapsedDone: false,
   sessions: new Map(),
   pingES: null,
   trES: null,
@@ -2237,6 +2607,10 @@ async function loadHosts() {
   const res = await fetch("/api/hosts");
   const data = await res.json();
   state.hosts = data.hosts || [];
+  if (!state.initialCollapsedDone) {
+    state.hosts.forEach((h) => state.collapsedRegions.add(h.region));
+    state.initialCollapsedDone = true;
+  }
   renderTree();
   const regions = [...new Set(state.hosts.map((h) => h.region))].sort();
   $("regionDatalist").innerHTML = regions.map((r) => `<option value="${escapeHtml(r)}"></option>`).join("");
@@ -2265,7 +2639,7 @@ function renderTree() {
     grp.className = "region-group";
     const hdr = document.createElement("div");
     hdr.className = "region-header";
-    const collapsed = state.collapsedRegions.has(region);
+    const collapsed = (!q && !favOnly) && state.collapsedRegions.has(region);
     hdr.innerHTML = `<span>${collapsed ? "▸" : "▾"} ${escapeHtml(region)}</span><span class="region-count">${items.length}</span>`;
     hdr.onclick = () => {
       if (state.collapsedRegions.has(region)) state.collapsedRegions.delete(region);
@@ -2555,7 +2929,7 @@ function connectHost(h) {
   }
 }
 
-function mountConsoleTab(sid, title, subtitle, defaultEol, isSerial, initScript = "") {
+function mountConsoleTab(sid, title, subtitle, defaultEol, isSerial, initScript = "", hostObj = null) {
   const tab = document.createElement("div");
   tab.className = "tab";
   tab.dataset.tab = sid;
@@ -2565,7 +2939,7 @@ function mountConsoleTab(sid, title, subtitle, defaultEol, isSerial, initScript 
   const panel = document.createElement("div");
   panel.className = "panel-view";
   panel.id = `panel-${sid}`;
-  const macroButtons = MACROS.map((m) => `<button class="btn btn-sm" data-macro="${escapeHtml(m.cmd)}">${escapeHtml(m.label)}</button>`).join("");
+  const initMacros = (hostObj && Array.isArray(hostObj.macros) && hostObj.macros.length) ? hostObj.macros : MACROS;
   panel.innerHTML = `
     <div class="card">
       <div class="card-title">
@@ -2578,7 +2952,7 @@ function mountConsoleTab(sid, title, subtitle, defaultEol, isSerial, initScript 
           <button class="btn btn-sm btn-danger" data-act="close">세션 닫기</button>
         </div>
       </div>
-      <div class="macro-bar"><span class="hint">빠른 명령:</span>${macroButtons}</div>
+      <div class="macro-bar" id="macros-${sid}"></div>
     </div>
     <div class="terminal" id="term-${sid}"></div>
     <div class="card" style="padding:9px 11px;">
@@ -2597,7 +2971,15 @@ function mountConsoleTab(sid, title, subtitle, defaultEol, isSerial, initScript 
   `;
   $("tabPanels").appendChild(panel);
 
-  const ctx = { sessionId: sid, history: [], histIdx: 0, es: null, initScript };
+  const ctx = { sessionId: sid, history: [], histIdx: 0, es: null, initScript, hostId: hostObj?.id || "", hostName: title, macros: initMacros.slice() };
+  const renderMacroBar = () => {
+    const bar = $(`macros-${sid}`);
+    if (!bar) return;
+    const btns = ctx.macros.map((m) => `<button class="btn btn-sm" data-macro="${escapeHtml(m.cmd)}" title="${escapeHtml(m.cmd)}">${escapeHtml(m.label)}</button>`).join("");
+    bar.innerHTML = `<span class="hint">빠른 명령:</span>${btns}<button class="btn btn-sm" data-act="edit_macros" style="padding:2px 7px;font-size:11px;border-style:dashed;">+ 수정/추가</button>`;
+  };
+  ctx.renderMacroBar = renderMacroBar;
+  renderMacroBar();
   state.sessions.set(sid, ctx);
 
   const termEl = $(`term-${sid}`);
@@ -2652,6 +3034,8 @@ function mountConsoleTab(sid, title, subtitle, defaultEol, isSerial, initScript 
       });
     } else if (act === "script") {
       openScriptModal(sid, ctx.initScript || "");
+    } else if (act === "edit_macros") {
+      openMacroModal(ctx);
     }
   });
 
@@ -2683,7 +3067,7 @@ async function openTelnetSession(h) {
     }),
   });
   const data = await res.json();
-  mountConsoleTab(data.session_id, h.name, `(${h.host}:${h.port} · ${h.encoding.toUpperCase()})`, h.line_ending || "CRLF", false, h.init_script || "");
+  mountConsoleTab(data.session_id, h.name, `(${h.host}:${h.port} · ${h.encoding.toUpperCase()})`, h.line_ending || "CRLF", false, h.init_script || "", h);
 }
 
 async function openSerialSession(payload) {
@@ -2699,7 +3083,8 @@ async function openSerialSession(payload) {
     `(Serial ${payload.port_name} @ ${payload.baudrate} · ${payload.encoding.toUpperCase()})`,
     payload.line_ending || "CRLF",
     true,
-    payload.init_script || ""
+    payload.init_script || "",
+    payload.host_id ? (state.hosts.find((x) => x.id === payload.host_id) || null) : null
   );
 }
 
@@ -2813,6 +3198,14 @@ function startTracert() {
 }
 
 // ---------------- Wire Events ----------------
+$("btnCollapseAll").onclick = () => {
+  state.hosts.forEach((h) => state.collapsedRegions.add(h.region));
+  renderTree();
+};
+$("btnExpandAll").onclick = () => {
+  state.collapsedRegions.clear();
+  renderTree();
+};
 $("searchInput").addEventListener("input", renderTree);
 $("favOnly").addEventListener("change", renderTree);
 $("btnAddHost").onclick = () => openModal(null);
@@ -3019,6 +3412,49 @@ $("btnTrStart").onclick = startTracert;
 $("btnTrStop").onclick = stopTracert;
 $("btnTrClear").onclick = () => { $("trOutput").innerHTML = ""; };
 
+let activeMacroCtx = null;
+function openMacroModal(ctx) {
+  activeMacroCtx = ctx;
+  $("macroModalTitle").textContent = `빠른 명령어 편집 — ${ctx.hostName || "현재 탭"}${ctx.hostId ? " (장비별 저장)" : " (임시)"}`;
+  $("macroEditorText").value = (ctx.macros || []).map((m) => m.label === m.cmd ? m.cmd : `${m.label}|${m.cmd}`).join("\n");
+  $("macroModal").classList.add("open");
+}
+$("btnMacroCancel").onclick = () => $("macroModal").classList.remove("open");
+$("btnMacroResetDefault").onclick = () => {
+  $("macroEditorText").value = MACROS.map((m) => m.label === m.cmd ? m.cmd : `${m.label}|${m.cmd}`).join("\n");
+};
+$("btnMacroSave").onclick = async () => {
+  if (!activeMacroCtx) return;
+  const parsed = [];
+  for (const raw of $("macroEditorText").value.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.includes("|")) {
+      const idx = line.indexOf("|");
+      const label = line.slice(0, idx).trim();
+      const cmd = line.slice(idx + 1).trim();
+      if (cmd) parsed.push({ label: label || cmd, cmd });
+    } else {
+      parsed.push({ label: line, cmd: line });
+    }
+  }
+  activeMacroCtx.macros = parsed;
+  activeMacroCtx.renderMacroBar();
+  if (activeMacroCtx.hostId) {
+    const res = await fetch(`/api/hosts/${encodeURIComponent(activeMacroCtx.hostId)}/macros`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ macros: parsed }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      const h = state.hosts.find((x) => x.id === activeMacroCtx.hostId);
+      if (h && d.host) h.macros = d.host.macros;
+    }
+  }
+  $("macroModal").classList.remove("open");
+};
+
 let activeScriptSid = null;
 let cachedScripts = [];
 async function refreshScripts() {
@@ -3080,19 +3516,19 @@ async function refreshLocalNetwork() {
       return;
     }
     const kindLabel = { wired: "유선", wireless: "무선", virtual: "가상", other: "기타", loopback: "루프백" };
-    const kindColor = { wired: "#38bdf8", wireless: "#4ade80", virtual: "#94a3b8", other: "#cbd5e1" };
+    const kindColor = { wired: "var(--accent)", wireless: "var(--ok)", virtual: "var(--muted)", other: "var(--muted)" };
     box.innerHTML = "";
     for (const a of list) {
       if (a.kind === "virtual" && list.some((x) => x.kind === "wired" || x.kind === "wireless")) continue;
       const chip = document.createElement("span");
-      chip.style.cssText = "display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:99px;background:#1e293b;border:1px solid #334155;font-family:var(--mono);font-size:11px;";
+      chip.style.cssText = "display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-sm);font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;";
       const kl = kindLabel[a.kind] || "기타";
       const kc = kindColor[a.kind] || "#cbd5e1";
       const ipText = a.ipv4
         ? `${a.ipv4}${a.prefix !== null && a.prefix !== undefined ? "/" + a.prefix : ""}${a.netmask ? " (" + a.netmask + ")" : ""}`
         : (a.ipv6?.[0] || "-");
-      const macText = a.mac ? ` <span style="color:#facc15">MAC ${escapeHtml(a.mac)}</span>` : "";
-      chip.innerHTML = `<b style="color:${kc};font-family:var(--sans)">[${kl}]</b> <span style="color:#e2e8f0">${escapeHtml(a.name)}</span> <span style="color:#f8fafc">${escapeHtml(ipText)}</span>${macText}`;
+      const macText = a.mac ? ` <span style="color:var(--warn)">MAC ${escapeHtml(a.mac)}</span>` : "";
+      chip.innerHTML = `<b style="color:${kc};font-family:var(--sans)">[${kl}]</b> <span style="color:var(--muted)">${escapeHtml(a.name)}</span> <span style="color:var(--text)">${escapeHtml(ipText)}</span>${macText}`;
       if (a.cidr) {
         chip.title = `클릭 시 IP/포트 스캔에 ${a.cidr} 대역 입력`;
         chip.style.cursor = "pointer";
@@ -3114,6 +3550,148 @@ async function refreshLocalNetwork() {
   }
 }
 $("btnRefreshNet").onclick = refreshLocalNetwork;
+
+let lastCidrResult = null;
+async function runCidrCalc() {
+  const cidr = $("cidrInput").value.trim();
+  const split = $("cidrSplit").value.trim();
+  if (!cidr) { alert("IP 또는 CIDR을 입력하세요."); return; }
+  const params = new URLSearchParams({ cidr });
+  if (split) params.set("split_prefix", split);
+  const res = await fetch(`/api/cidr/calc?${params.toString()}`);
+  const data = await res.json();
+  const sum = $("cidrSummary");
+  const out = $("cidrOutput");
+  if (!res.ok) {
+    sum.style.display = "none";
+    out.innerHTML = `<div class="c-err">[오류] ${escapeHtml(data.error || "계산 실패")}</div>`;
+    lastCidrResult = null;
+    return;
+  }
+  lastCidrResult = data;
+  sum.style.display = "flex";
+  const scope = data.is_loopback ? "루프백" : (data.is_private ? "사설(Private)" : (data.is_global ? "공인(Public)" : "특수"));
+  sum.innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;font-family:var(--mono);font-size:12px;">
+      <div><span class="hint">네트워크(CIDR)</span><div class="c-info" style="font-weight:700">${escapeHtml(data.network_cidr)}</div></div>
+      <div><span class="hint">버전 / 클래스</span><div>IPv${data.version} · ${escapeHtml(data.ip_class)} (${scope})</div></div>
+      <div><span class="hint">서브넷 마스크 (/${data.prefixlen})</span><div>${escapeHtml(data.netmask)}</div></div>
+      <div><span class="hint">와일드카드 마스크</span><div>${escapeHtml(data.wildcard_mask)}</div></div>
+      <div><span class="hint">사용 가능 IP 범위</span><div class="c-ok">${escapeHtml(data.first_usable)} ~ ${escapeHtml(data.last_usable)}</div></div>
+      <div><span class="hint">브로드캐스트</span><div>${escapeHtml(data.broadcast_address)}</div></div>
+      <div><span class="hint">총 IP / 사용 가능 호스트</span><div>${escapeHtml(data.total_addresses)} / <b class="c-ok">${escapeHtml(data.usable_hosts)}</b></div></div>
+      ${data.binary_netmask !== "-" ? `<div><span class="hint">이진 서브넷 마스크</span><div style="font-size:11px">${escapeHtml(data.binary_netmask)}</div></div>` : ""}
+    </div>
+  `;
+  if (data.subnets && data.subnets.length) {
+    const rows = data.subnets.map((sn) => `
+      <tr style="border-bottom:1px solid #1e293b;">
+        <td style="padding:4px 8px;color:#94a3b8">${sn.index}</td>
+        <td style="padding:4px 8px;color:#38bdf8">${escapeHtml(sn.cidr)}</td>
+        <td style="padding:4px 8px;color:#4ade80">${escapeHtml(sn.first_usable)} ~ ${escapeHtml(sn.last_usable)}</td>
+        <td style="padding:4px 8px">${escapeHtml(sn.broadcast)}</td>
+        <td style="padding:4px 8px;text-align:right">${escapeHtml(sn.usable)}</td>
+      </tr>`).join("");
+    out.innerHTML = `
+      <div class="hint" style="margin-bottom:6px;">서브넷 분할 결과 (${data.subnets.length}개${data.split_note ? " · " + escapeHtml(data.split_note) : ""})</div>
+      <table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px;">
+        <thead><tr style="text-align:left;border-bottom:1px solid #334155;color:#cbd5e1;">
+          <th style="padding:4px 8px">#</th><th style="padding:4px 8px">서브넷 CIDR</th>
+          <th style="padding:4px 8px">사용 가능 범위</th><th style="padding:4px 8px">브로드캐스트</th>
+          <th style="padding:4px 8px;text-align:right">가용 호스트</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  } else {
+    out.innerHTML = `<div class="hint">상단의 '서브넷 분할 프리픽스'(예: 26)를 입력하고 계산하면 분할 테이블이 여기에 표시됩니다.</div>`;
+  }
+}
+$("btnCidrCalc").onclick = runCidrCalc;
+$("cidrInput").addEventListener("keydown", (e) => { if (e.key === "Enter") runCidrCalc(); });
+$("cidrSplit").addEventListener("keydown", (e) => { if (e.key === "Enter") runCidrCalc(); });
+$("btnCidrToScan").onclick = () => {
+  if (!lastCidrResult) { alert("먼저 CIDR 계산을 실행하세요."); return; }
+  $("psHost").value = lastCidrResult.network_cidr;
+  switchTab("portscan");
+};
+$("btnCidrToBulk").onclick = () => {
+  if (!lastCidrResult || lastCidrResult.version !== 4) { alert("먼저 IPv4 CIDR 계산을 실행하세요."); return; }
+  setBulkMode("range");
+  $("brStart").value = lastCidrResult.first_usable;
+  $("brEnd").value = lastCidrResult.last_usable;
+  $("bulkModal").classList.add("open");
+};
+
+// ---------------- Theme Toggle (Light / Dark) ----------------
+function applyTheme(t) {
+  const valid = ["light", "dark", "classic"].includes(t) ? t : "light";
+  document.documentElement.setAttribute("data-theme", valid);
+  if ($("themeSelect")) $("themeSelect").value = valid;
+  try { localStorage.setItem("ntm_theme", valid); } catch (e) {}
+}
+applyTheme((() => { try { return localStorage.getItem("ntm_theme") || "light"; } catch (e) { return "light"; } })());
+$("themeSelect").addEventListener("change", (e) => applyTheme(e.target.value));
+
+// ---------------- Command Palette (Ctrl+K / ⌘K) ----------------
+function openCmdPalette() {
+  $("cmdModal").classList.add("open");
+  $("cmdSearch").value = "";
+  renderCmdList();
+  $("cmdSearch").focus();
+}
+function renderCmdList() {
+  const q = $("cmdSearch").value.trim().toLowerCase();
+  const actions = [
+    { label: "Ping (ICMP / TCP) 탭", sub: "이동", run: () => switchTab("ping") },
+    { label: "Tracert (ICMP / TCP) 탭", sub: "이동", run: () => switchTab("tracert") },
+    { label: "IP / 포트 스캔 탭", sub: "이동", run: () => switchTab("portscan") },
+    { label: "CIDR 계산기 탭", sub: "이동", run: () => switchTab("cidr") },
+    { label: "시리얼(COM) 탭", sub: "이동", run: () => switchTab("serial") },
+    { label: "백업 / 복원 열기", sub: "관리", run: () => openBackupModal() },
+    { label: "모든 지역 펼치기", sub: "목록", run: () => $("btnExpandAll").click() },
+    { label: "모든 지역 접기", sub: "목록", run: () => $("btnCollapseAll").click() },
+    { label: "테마: Apple 라이트", sub: "디자인", run: () => applyTheme("light") },
+    { label: "테마: Apple 다크", sub: "디자인", run: () => applyTheme("dark") },
+    { label: "테마: 기존 클래식", sub: "디자인", run: () => applyTheme("classic") },
+  ];
+  const hostItems = state.hosts.map((h) => ({
+    label: `${h.favorite ? "★ " : ""}${h.name}`,
+    sub: `${h.region} · ${h.protocol === "serial" ? h.host : (h.host + ":" + h.port)}`,
+    run: () => connectHost(h),
+  }));
+  const all = [...hostItems, ...actions].filter((it) => !q || `${it.label} ${it.sub}`.toLowerCase().includes(q)).slice(0, 20);
+  const box = $("cmdList");
+  box.innerHTML = "";
+  if (!all.length) {
+    box.innerHTML = `<div class="empty-state" style="padding:16px">검색 결과 없음</div>`;
+    return;
+  }
+  all.forEach((it) => {
+    const el = document.createElement("div");
+    el.className = "cmd-item";
+    el.innerHTML = `<span><b>${escapeHtml(it.label)}</b></span><span class="sub">${escapeHtml(it.sub)}</span>`;
+    el.onclick = () => { $("cmdModal").classList.remove("open"); it.run(); };
+    box.appendChild(el);
+  });
+}
+$("btnCmdPalette").onclick = openCmdPalette;
+$("cmdSearch").addEventListener("input", renderCmdList);
+$("cmdSearch").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("cmdModal").classList.remove("open");
+  else if (e.key === "Enter") {
+    const first = $("cmdList").querySelector(".cmd-item");
+    if (first) first.click();
+  }
+});
+$("cmdModal").addEventListener("click", (e) => {
+  if (e.target === $("cmdModal")) $("cmdModal").classList.remove("open");
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    openCmdPalette();
+  }
+});
 
 loadHosts();
 refreshSerialPorts();
@@ -3210,6 +3788,23 @@ class NetTelnetHandler(BaseHTTPRequestHandler):
             self._send_json({"scripts": SCRIPTS.list_all()})
             return
 
+        if path == "/api/cidr/calc":
+            cidr_val = (qs.get("cidr") or [""])[0]
+            sp_raw = (qs.get("split_prefix") or [""])[0].strip()
+            sp_int = None
+            if sp_raw:
+                try:
+                    sp_int = int(sp_raw)
+                except ValueError:
+                    self._send_json({"error": "분할 프리픽스는 숫자여야 합니다."}, status=400)
+                    return
+            res, err = calculate_cidr(cidr_val, sp_int)
+            if err:
+                self._send_json({"error": err}, status=400)
+                return
+            self._send_json(res)
+            return
+
         if path == "/api/local/network":
             self._send_json(get_local_network_info())
             return
@@ -3284,6 +3879,23 @@ class NetTelnetHandler(BaseHTTPRequestHandler):
                     return
                 entry = STORE.upsert(data)
                 self._send_json({"host": entry.to_dict()})
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if path.startswith("/api/hosts/") and path.endswith("/macros"):
+            hid = urllib.parse.unquote(path[len("/api/hosts/"):-len("/macros")])
+            try:
+                data = json.loads(self._read_body().decode("utf-8"))
+                macros = data.get("macros") or []
+                if not isinstance(macros, list):
+                    self._send_json({"error": "macros 배열 필요"}, status=400)
+                    return
+                updated = STORE.update_macros(hid, macros)
+                if not updated:
+                    self._send_json({"error": "장비를 찾을 수 없습니다."}, status=404)
+                    return
+                self._send_json({"ok": True, "host": updated.to_dict()})
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=400)
             return
